@@ -1,0 +1,44 @@
+# ---- Java / Maven ----
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+
+# ---- 本地数据库（H2 开发库，删掉即可重置）----
+data/
+*.mv.db
+*.trace.db
+
+# ---- 前端 ----
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# ---- IDE / 系统 ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- 日志 ----
+*.log
+logs/
+
+# ---- 本地 AI 密钥（放在 backend/boot，不进仓库）----
+ai-local.properties
+
+# ---- 旧库迁移产物（由 .migration/extract-legacy.js 生成，含旧库业务数据）----
+legacy-export/
+
+# ---- 内部文档（交付物联动关系报告等），不进公开仓库 ----
+docs/
+
+# ---- Deployment secrets and generated packages ----
+.env
+.env.*
+!.env.example
+release/

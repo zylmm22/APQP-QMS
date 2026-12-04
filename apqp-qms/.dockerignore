@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+**/node_modules/
+**/target/
+**/dist/
+**/data/
+**/*.mv.db
+**/*.trace.db
+**/*.log
+backend/boot/ai-local.properties
+legacy-export/
+docs/
+release/
+.migration/
+.planning/
+.git/

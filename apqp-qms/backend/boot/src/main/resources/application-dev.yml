@@ -1,0 +1,24 @@
+# 本地开发：H2 文件库，零安装即可启动。
+# 数据库文件位于运行目录下的 ./data/apqp.mv.db，删除即可重置。
+# 端口不用 8080：Windows 的 Hyper-V/WSL 常把 8080 所在区段（本机为 7981-8080）
+# 保留为动态排除端口，绑定会报 WSAEACCES，而 Get-NetTCPConnection 又查不到监听者。
+# 单机版固定 18080，开发固定 18081，互不影响。Vite 代理目标见 frontend/vite.config.ts。
+server:
+  port: ${SERVER_PORT:18081}
+# 注意：不能加 MODE=PostgreSQL —— Flowable 的 H2 建表脚本使用 identity 语法，PG 模式下会报错。
+# 也不能加 DATABASE_TO_LOWER=TRUE —— Flowable 用 DatabaseMetaData 以大写表名探测
+# ACT_GE_PROPERTY 是否存在，小写存储会导致探测失败，每次启动都去建表并报 "already exists"。
+spring:
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:file:./data/apqp;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+logging:
+  level:
+    com.apqp: debug

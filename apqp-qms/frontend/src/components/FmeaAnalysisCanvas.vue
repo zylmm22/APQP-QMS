@@ -1,0 +1,1835 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import type { FmeaRow, FmeaStructure } from '@/api/quality'
+import FmeaRadialMenu from '@/components/FmeaRadialMenu.vue'
+import {
+  isRadialActionEnabled,
+  type FmeaRadialNodeKind,
+  type RadialAction,
+} from '@/utils/fmeaRadial'
+
+const props = withDefaults(defineProps<{
+  structures: FmeaStructure[]
+  rows: FmeaRow[]
+  selectedId: string | null
+  rootLabel?: string | null
+  readonly?: boolean
+  showFailures?: boolean
+}>(), {
+  readonly: false,
+  rootLabel: null,
+  showFailures: true,
+})
+
+const emit = defineEmits<{
+  select: [id: string | null]
+  edit: [node: FmeaStructure]
+  'edit-node': [node: CanvasNodeEvent]
+  'add-node': [node: CanvasAddEvent]
+  'delete-canvas-node': [node: CanvasNodeEvent]
+  'edit-row-optimize': [id: string]
+  'delete-node': [id: string]
+  'delete-row': [id: string]
+  'show-network': [kind: 'function' | 'failure']
+  'add-child': [node: FmeaStructure]
+  'add-row': [node: FmeaStructure]
+}>()
+
+type NodeKind = FmeaRadialNodeKind
+type NodeSide = 'left' | 'right' | 'root'
+type AnalysisKind = 'failureMode' | 'failureEffect' | 'failureCause' | 'preventionControl' | 'detectionControl'
+
+interface CanvasNode {
+  id: string
+  kind: NodeKind
+  label: string
+  lines: string[]
+  detail: string
+  detailLines: string[]
+  width: number
+  height: number
+  structureId: string
+  rowId?: string
+  nodeType?: string
+  ap?: string
+  badge?: string
+  root?: boolean
+  hasChildren: boolean
+  children: CanvasNode[]
+  parentId: string | null
+}
+
+interface PositionedNode extends CanvasNode {
+  x: number
+  y: number
+  centerX: number
+  centerY: number
+  side: NodeSide
+}
+
+interface CanvasEdge {
+  id: string
+  path: string
+  color: string
+  targetKind: NodeKind
+  targetId: string
+}
+
+interface ContextMenuState {
+  node: PositionedNode
+  x: number
+  y: number
+}
+
+interface CanvasNodeEvent {
+  id: string
+  kind: NodeKind
+  structureId: string
+  rowId?: string
+  label: string
+}
+
+interface CanvasAddEvent {
+  kind: 'function' | 'characteristic' | AnalysisKind
+  structureId: string
+  sourceRowId?: string
+  label?: string
+}
+
+const canvasHost = ref<HTMLDivElement>()
+const svgRef = ref<SVGSVGElement>()
+const collapsedIds = ref(new Set<string>())
+const canvasSize = reactive({ width: 900, height: 560 })
+const view = reactive({ scale: 1, x: 24, y: 24 })
+const panning = ref(false)
+const contextMenu = ref<ContextMenuState | null>(null)
+const activeNodeId = ref<string | null>(null)
+const focusedNodeId = ref<string | null>(null)
+let resizeObserver: ResizeObserver | null = null
+let panStart = { x: 0, y: 0, tx: 0, ty: 0 }
+let panMoved = false
+let initialViewApplied = false
+let viewBeforeFocus: { scale: number; x: number; y: number } | null = null
+
+const MIN_SCALE = 0.2
+const MAX_SCALE = 2.5
+const DEFAULT_SCALE = 1
+
+const structureById = computed(() =>
+  new Map(flattenStructures(props.structures).map((node) => [node.id, node])))
+
+function flattenStructures(nodes: FmeaStructure[]): FmeaStructure[] {
+  const result: FmeaStructure[] = []
+  const walk = (items: FmeaStructure[]) => {
+    items.forEach((item) => {
+      result.push(item)
+      walk(item.children ?? [])
+    })
+  }
+  walk(nodes)
+  return result
+}
+
+function visualLength(value: string): number {
+  return [...value].reduce((length, char) => length + (/[\u0000-\u00ff]/.test(char) ? 0.55 : 1), 0)
+}
+
+let textMeasureContext: CanvasRenderingContext2D | null = null
+
+function measureTextWidth(text: string, font: string): number {
+  if (!textMeasureContext && typeof document !== 'undefined') {
+    textMeasureContext = document.createElement('canvas').getContext('2d')
+  }
+  if (!textMeasureContext) return visualLength(text) * 12
+  textMeasureContext.font = font
+  return textMeasureContext.measureText(text).width
+}
+
+function wrapText(
+  value: string | null | undefined,
+  maxWidth: number,
+  font: string,
+  maxLines = 3,
+): string[] {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) return ['']
+  const lines: string[] = []
+  let current = ''
+  // 分数标签作为不可拆分 token，避免 (O:1,D:2) 被切成两行。
+  const tokens = text.match(/\([SOD]:[^)]*\)|[\s\S]/gu) ?? []
+  for (const token of tokens) {
+    const candidate = current + token
+    if (current && measureTextWidth(candidate, font) > maxWidth) {
+      lines.push(current)
+      current = token
+      if (lines.length === maxLines - 1) break
+    } else {
+      current = candidate
+    }
+  }
+  if (current) lines.push(current)
+  const consumed = lines.join('').length
+  if (consumed < [...text].length && lines.length) {
+    lines[lines.length - 1] = `${lines[lines.length - 1].replace(/…$/, '')}…`
+  }
+  return lines.slice(0, maxLines)
+}
+
+function groupedRows(rows: FmeaRow[], keyOf: (row: FmeaRow) => string | null): Array<{ key: string; rows: FmeaRow[] }> {
+  const map = new Map<string, FmeaRow[]>()
+  rows.forEach((row) => {
+    const key = (keyOf(row) ?? '').trim() || '未填写'
+    const list = map.get(key) ?? []
+    list.push(row)
+    map.set(key, list)
+  })
+  return [...map.entries()].map(([key, items]) => ({ key, rows: items }))
+}
+
+function infoNode(
+  id: string,
+  kind: NodeKind,
+  badge: string,
+  label: string,
+  parentId: string,
+  structureId: string,
+  rowId?: string,
+  children: CanvasNode[] = [],
+  ap?: string,
+): CanvasNode {
+  const font = '12px "Microsoft YaHei", "PingFang SC", sans-serif'
+  const width = 380
+  const lines = wrapText(label, width - 48, font, 4)
+  return {
+    id,
+    kind,
+    label,
+    lines,
+    detail: '',
+    detailLines: [],
+    width,
+    height: Math.max(30, lines.length * 18 + 8),
+    structureId,
+    rowId,
+    nodeType: kind,
+    ap,
+    badge,
+    hasChildren: children.length > 0,
+    children,
+    parentId,
+  }
+}
+
+function makeFailureMode(
+  structureId: string,
+  groupIndex: number,
+  failureMode: string,
+  rows: FmeaRow[],
+  parentId: string,
+): CanvasNode {
+  const id = `fm:${structureId}:${groupIndex}`
+  const ap = rows.some((row) => row.ap === 'H')
+    ? 'H'
+    : rows.some((row) => row.ap === 'M') ? 'M' : rows[0]?.ap || 'L'
+  const children: CanvasNode[] = []
+  const causes = groupedRows(rows, (row) => row.fcDesc)
+  causes.forEach((cause, causeIndex) => {
+    const sample = cause.rows[0]
+    const causeLabel = `${cause.key} (O:${sample?.occurrence ?? '—'},D:${sample?.detection ?? '—'})`
+    const causeId = `${id}:fc:${causeIndex}`
+    const controls: CanvasNode[] = []
+    const preventions = groupedRows(cause.rows, (row) => row.pcDesc)
+    preventions.forEach((prevention, preventionIndex) => {
+      controls.push(infoNode(
+        `${causeId}:pc:${preventionIndex}`,
+        'preventionControl',
+        'PC',
+        `${prevention.key}${prevention.rows[0]?.occurrence ? ` (O:${prevention.rows[0].occurrence})` : ''}`,
+        causeId,
+        structureId,
+        prevention.rows[0]?.id,
+        [],
+        prevention.rows[0]?.ap,
+      ))
+    })
+    const detections = groupedRows(cause.rows, (row) => row.dcDesc)
+    detections.forEach((detection, detectionIndex) => {
+      controls.push(infoNode(
+        `${causeId}:dc:${detectionIndex}`,
+        'detectionControl',
+        'DC',
+        `${detection.key}${detection.rows[0]?.detection ? ` (D:${detection.rows[0].detection})` : ''}`,
+        causeId,
+        structureId,
+        detection.rows[0]?.id,
+        [],
+        detection.rows[0]?.ap,
+      ))
+    })
+    children.push(infoNode(
+      causeId,
+      'failureCause',
+      'FC',
+      causeLabel,
+      id,
+      structureId,
+      sample?.id,
+      controls,
+      sample?.ap,
+    ))
+  })
+
+  const effects = groupedRows(rows, (row) => row.feDesc)
+  effects.forEach((effect, effectIndex) => {
+    const sample = effect.rows[0]
+    children.push(infoNode(
+      `${id}:fe:${effectIndex}`,
+      'failureEffect',
+      'FE',
+      `${effect.key}${sample?.severity ? ` (S:${sample.severity})` : ''}`,
+      id,
+      structureId,
+      sample?.id,
+      [],
+      sample?.ap,
+    ))
+  })
+
+  return infoNode(
+    id,
+    'failureMode',
+    'FM',
+    failureMode,
+    parentId,
+    structureId,
+    rows[0]?.id,
+    children,
+    ap,
+  )
+}
+
+function makeFunction(node: FmeaStructure, relatedRows: FmeaRow[], parentId: string): CanvasNode | null {
+  if (!node.functionDesc && !node.requirement && !relatedRows.length) return null
+  const label = node.functionDesc || '功能未填写'
+  const functionFont = '12px "Microsoft YaHei", "PingFang SC", sans-serif'
+  const lines = wrapText(label, 380, functionFont, 4)
+  const id = `function:${node.id}`
+  const characteristicId = `${id}:characteristic`
+  const failureChildren = props.showFailures
+    ? groupedRows(relatedRows, (row) => row.fmDesc)
+      .map((group, index) => makeFailureMode(node.id, index, group.key, group.rows, `${id}:characteristic`))
+    : []
+  const characteristicNodes: CanvasNode[] = (node.characteristics?.length
+    ? node.characteristics.map((item) => ({
+      id: `characteristic:${item.id}`,
+      kind: 'characteristic' as const,
+      label: item.description,
+      lines: wrapText(item.description, 380, functionFont, 4),
+      detail: item.technicalRequirement || item.category || '',
+      detailLines: [],
+      width: 400,
+      height: Math.max(30, wrapText(item.description, 380, functionFont, 4).length * 18 + 8),
+      structureId: node.id,
+      rowId: undefined,
+      nodeType: item.category || '特性',
+      hasChildren: false,
+      children: [],
+      parentId: id,
+    }))
+    : [{
+      id: characteristicId,
+      kind: 'characteristic' as const,
+      label: node.requirement || '特性 / 要求未填写',
+      lines: wrapText(node.requirement || '特性 / 要求未填写', 380, functionFont, 4),
+      detail: '',
+      detailLines: [],
+      width: 400,
+      height: Math.max(30, wrapText(node.requirement || '特性 / 要求未填写', 380, functionFont, 4).length * 18 + 8),
+      structureId: node.id,
+      rowId: undefined,
+      nodeType: '特性 / 要求',
+      hasChildren: false,
+      children: [],
+      parentId: id,
+    }])
+  if (characteristicNodes.length) {
+    characteristicNodes[0].children = failureChildren
+    characteristicNodes[0].hasChildren = failureChildren.length > 0
+  }
+  return {
+    id,
+    kind: 'function',
+    label,
+    lines,
+    detail: node.nodeType,
+    detailLines: [],
+    width: 400,
+    height: Math.max(32, lines.length * 19 + 8),
+    structureId: node.id,
+    nodeType: node.nodeType,
+    hasChildren: characteristicNodes.length > 0,
+    children: characteristicNodes,
+    parentId,
+  }
+}
+
+function makeStructure(node: FmeaStructure, parentId: string | null, root = false): CanvasNode {
+  const id = `structure:${node.id}`
+  const relatedRows = props.rows.filter((row) => row.structureId === node.id)
+  const fn = makeFunction(node, relatedRows, id)
+  const children = [
+    ...(fn ? [fn] : []),
+    ...node.children.map((child) => makeStructure(child, id, false)),
+  ]
+  const titleFont = `${root ? 15 : 13}px "Microsoft YaHei", "PingFang SC", sans-serif`
+  const width = root
+    ? 330
+    : Math.max(110, Math.min(210, Math.ceil(measureTextWidth(node.name, titleFont) + 32)))
+  const lines = wrapText(node.name, width - 24, titleFont, 2)
+  return {
+    id,
+    kind: 'structure',
+    label: node.name,
+    lines,
+    detail: node.nodeType,
+    detailLines: [],
+    width,
+    height: Math.max(root ? 39 : 30, lines.length * 20 + 10),
+    structureId: node.id,
+    nodeType: node.nodeType,
+    root,
+    hasChildren: children.length > 0,
+    children,
+    parentId,
+  }
+}
+
+const forest = computed(() =>
+  props.structures.map((node, index) => makeStructure(node, null, index === 0)))
+
+function pruneCollapsed(node: CanvasNode): CanvasNode {
+  const collapsed = collapsedIds.value.has(node.id)
+  return {
+    ...node,
+    children: collapsed ? [] : node.children.map(pruneCollapsed),
+  }
+}
+
+const visibleForest = computed(() => forest.value.map(pruneCollapsed))
+const visibleNodes = computed(() => {
+  const result: CanvasNode[] = []
+  const walk = (nodes: CanvasNode[]) => {
+    nodes.forEach((node) => {
+      result.push(node)
+      walk(node.children)
+    })
+  }
+  walk(visibleForest.value)
+  return result
+})
+
+function flattenCanvas(nodes: CanvasNode[]): CanvasNode[] {
+  return nodes.flatMap((node) => [node, ...flattenCanvas(node.children)])
+}
+
+const allCanvasNodes = computed(() => flattenCanvas(forest.value))
+const focusedNode = computed(() =>
+  focusedNodeId.value ? allCanvasNodes.value.find((node) => node.id === focusedNodeId.value) ?? null : null)
+const fullFocusedNode = computed(() => {
+  if (focusedNode.value) return focusedNode.value
+  const first = props.structures[0]
+  if (!first) return null
+  return allCanvasNodes.value.find((node) => node.kind === 'structure' && node.structureId === first.id) ?? null
+})
+
+interface LayoutBag {
+  nodes: PositionedNode[]
+  edges: CanvasEdge[]
+}
+
+function shiftPath(path: string, dx: number, dy: number): string {
+  let command = ''
+  let pairIndex = 0
+  return path.replace(/[MHV]|-?\d+(?:\.\d+)?/g, (token) => {
+    if (/[MHV]/.test(token)) {
+      command = token
+      pairIndex = 0
+      return token
+    }
+    const value = Number(token)
+    if (command === 'H') return String(value + dx)
+    if (command === 'V') return String(value + dy)
+    const shifted = value + (pairIndex % 2 === 0 ? dx : dy)
+    pairIndex += 1
+    return String(shifted)
+  })
+}
+
+function firstLineCenterY(node: CanvasNode, y = 0): number {
+  return y + node.height / 2 - ((node.lines.length - 1) * 18) / 2
+}
+
+function addPositioned(
+  bag: LayoutBag,
+  node: CanvasNode,
+  x: number,
+  y: number,
+  side: NodeSide,
+): PositionedNode {
+  const positioned: PositionedNode = {
+    ...node,
+    x,
+    y,
+    centerX: x + node.width / 2,
+    centerY: y + node.height / 2,
+    side,
+  }
+  bag.nodes.push(positioned)
+  return positioned
+}
+
+function createFocusNode(node: CanvasNode, useProjectLabel = false): CanvasNode {
+  const label = useProjectLabel
+    ? props.rootLabel?.trim() || node.label?.trim() || 'FMEA 分析对象'
+    : node.label?.trim() || 'FMEA 分析对象'
+  const font = '15px "Microsoft YaHei", "PingFang SC", sans-serif'
+  const naturalWidth = Math.ceil(measureTextWidth(label, font) + 40)
+  const width = Math.min(680, Math.max(180, naturalWidth))
+  const lines = wrapText(label, width - 40, font, 3)
+  return {
+    ...node,
+    label,
+    lines,
+    width,
+    height: Math.max(39, lines.length * 19 + 12),
+    root: useProjectLabel,
+  }
+}
+
+function edgeToChild(
+  parent: PositionedNode,
+  child: PositionedNode,
+): CanvasEdge {
+  const sy = parent.y + parent.height
+  const ty = firstLineCenterY(child, child.y)
+  return {
+    id: `${parent.id}->${child.id}`,
+    path: `M ${child.x} ${sy} V ${ty}`,
+    color: edgeColor(child.kind),
+    targetKind: child.kind,
+    targetId: child.id,
+  }
+}
+
+function placeIndentedTree(
+  node: CanvasNode,
+  x: number,
+  y: number,
+  indent: number,
+  bag: LayoutBag,
+): { positioned: PositionedNode; bottom: number } {
+  const positioned = addPositioned(bag, node, x, y, 'right')
+  let cursor = y + node.height + 10
+  node.children.forEach((child) => {
+    const result = placeIndentedTree(child, x + indent, cursor, indent, bag)
+    bag.edges.push(edgeToChild(positioned, result.positioned))
+    cursor = result.bottom + 10
+  })
+  return { positioned, bottom: Math.max(y + node.height, cursor - 10) }
+}
+
+function linkHorizontal(
+  bag: LayoutBag,
+  left: PositionedNode,
+  right: PositionedNode,
+  idPrefix: string,
+) {
+  const sx = left.x + left.width
+  const sy = firstLineCenterY(left, left.y)
+  const tx = right.x
+  const ty = firstLineCenterY(right, right.y)
+  bag.edges.push({
+    id: `${idPrefix}:${left.id}->${right.id}`,
+    path: `M ${sx} ${sy} H ${(sx + tx) / 2} V ${ty} H ${tx}`,
+    color: edgeColor(right.kind),
+    targetKind: right.kind,
+    targetId: right.id,
+  })
+}
+
+function buildFocusedLayout(focusRaw: CanvasNode): LayoutBag {
+  const bag: LayoutBag = { nodes: [], edges: [] }
+  const focus = createFocusNode(pruneCollapsed(focusRaw))
+  const root = addPositioned(bag, focus, -focus.width / 2, 0, 'root')
+
+  const ancestors: CanvasNode[] = []
+  let parentId = focusRaw.parentId
+  let guard = 0
+  while (parentId && guard++ < 12) {
+    const parent = allCanvasNodes.value.find((node) => node.id === parentId)
+    if (!parent) break
+    ancestors.unshift(parent)
+    parentId = parent.parentId
+  }
+  const visibleAncestors = focusRaw.kind === 'structure'
+    ? ancestors.slice(-1)
+    : ancestors
+  let leftBelow: PositionedNode = root
+  visibleAncestors.slice().reverse().forEach((ancestor, index) => {
+    const context: CanvasNode = { ...pruneCollapsed(ancestor), children: [] }
+    const x = -focus.width / 2 - 250 - index * 28
+    const y = -24 - index * 66
+    const positioned = addPositioned(bag, context, x - context.width, y, 'right')
+    linkHorizontal(bag, positioned, leftBelow, 'focus-parent')
+    leftBelow = positioned
+  })
+
+  const focusChildren = focus.children
+  if (focusRaw.kind === 'structure') {
+    const functions = focusChildren.filter((child) => child.kind === 'function')
+    let cursor = focus.height + 42
+    functions.forEach((fn) => {
+      const result = placeIndentedTree(fn, -focus.width / 2 + 40, cursor, 24, bag)
+      bag.edges.push(edgeToChild(root, result.positioned))
+      cursor = result.bottom + 14
+    })
+
+    const structures = focusChildren.filter((child) => child.kind === 'structure')
+    const trunkX = focus.width / 2 + 220
+    let rightY = firstLineCenterY(root, root.y)
+    structures.forEach((child) => {
+      const y = rightY - firstLineCenterY(child, 0)
+      const positioned = addPositioned(bag, child, trunkX, y, 'right')
+      linkHorizontal(bag, root, positioned, 'focus-child')
+      let childCursor = y + child.height + 12
+      child.children.forEach((item) => {
+        const result = placeIndentedTree(item, trunkX + 24, childCursor, 22, bag)
+        bag.edges.push(edgeToChild(positioned, result.positioned))
+        childCursor = result.bottom + 10
+      })
+      rightY = Math.max(y + child.height, childCursor - 10) + 30
+    })
+  } else {
+    let cursor = focus.height + 36
+    focusChildren.forEach((child) => {
+      const result = placeIndentedTree(child, -focus.width / 2 + 48, cursor, 24, bag)
+      bag.edges.push(edgeToChild(root, result.positioned))
+      cursor = result.bottom + 12
+    })
+  }
+
+  if (!bag.nodes.length) return bag
+  const minX = Math.min(...bag.nodes.map((node) => node.x)) - 60
+  const minY = Math.min(...bag.nodes.map((node) => node.y)) - 52
+  const shiftX = 60 - minX
+  const shiftY = 52 - minY
+  bag.nodes.forEach((node) => {
+    node.x += shiftX
+    node.y += shiftY
+    node.centerX += shiftX
+    node.centerY += shiftY
+  })
+  bag.edges.forEach((edge) => {
+    edge.path = shiftPath(edge.path, shiftX, shiftY)
+  })
+  return bag
+}
+
+const layout = computed<LayoutBag>(() => {
+  const bag: LayoutBag = { nodes: [], edges: [] }
+  const focusRaw = fullFocusedNode.value
+  if (!focusRaw) return bag
+  if (focusedNodeId.value) return buildFocusedLayout(focusRaw)
+
+  const focus = createFocusNode(pruneCollapsed(focusRaw), true)
+  const rootX = -focus.width / 2
+  const rootY = 0
+  const root = addPositioned(bag, focus, rootX, rootY, 'root')
+  const focusFunctions = focus.children.filter((child) => child.kind === 'function')
+  const childStructures = focus.children.filter((child) => child.kind === 'structure')
+
+  let upstreamCursorY = rootY
+  props.structures.slice(1).forEach((sideStructure) => {
+    const raw = allCanvasNodes.value.find((node) =>
+      node.kind === 'structure' && node.structureId === sideStructure.id)
+    if (!raw) return
+    const parent = pruneCollapsed(raw)
+    const upstream: CanvasNode = {
+      ...parent,
+      children: parent.children.filter((child) => child.kind === 'function'),
+    }
+    const upX = rootX - 370 - upstream.width
+    const upY = upstreamCursorY + firstLineCenterY(focus, 0) - firstLineCenterY(upstream, 0)
+    const upstreamPositioned = addPositioned(bag, upstream, upX, upY, 'right')
+    const upStartX = upstreamPositioned.x + upstreamPositioned.width
+    const upStartY = firstLineCenterY(upstreamPositioned, upstreamPositioned.y)
+    const upEndY = firstLineCenterY(root, root.y)
+    bag.edges.push({
+      id: `${root.id}<-${upstreamPositioned.id}`,
+      path: `M ${upStartX} ${upStartY} H ${(upStartX + root.x) / 2} V ${upEndY} H ${root.x}`,
+      color: '#9cb8d4',
+      targetKind: 'structure',
+      targetId: root.id,
+    })
+    let cursor = upY + upstream.height + 24
+    upstream.children.forEach((child) => {
+      const result = placeIndentedTree(child, upX + 48, cursor, 22, bag)
+      bag.edges.push(edgeToChild(upstreamPositioned, result.positioned))
+      cursor = result.bottom + 12
+    })
+    upstreamCursorY = cursor + 24
+  })
+
+  let ownCursor = rootY + focus.height + 42
+  focusFunctions.forEach((fn) => {
+    const result = placeIndentedTree(fn, rootX + 50, ownCursor, 22, bag)
+    bag.edges.push({
+      id: `${root.id}=>${result.positioned.id}`,
+      path: `M ${rootX + 20} ${rootY + focus.height} H ${result.positioned.x}`
+        + ` V ${firstLineCenterY(result.positioned, result.positioned.y)}`,
+      color: edgeColor(result.positioned.kind),
+      targetKind: result.positioned.kind,
+      targetId: result.positioned.id,
+    })
+    ownCursor = result.bottom + 14
+  })
+
+  const rightTrunkX = rootX + focus.width + 210
+  let rightCursorY = firstLineCenterY(focus, rootY)
+  childStructures.forEach((child) => {
+    const childY = rightCursorY - firstLineCenterY(child, 0)
+    const positionedChild = addPositioned(bag, child, rightTrunkX, childY, 'right')
+    bag.edges.push({
+      id: `${root.id}=>${positionedChild.id}`,
+      path: `M ${root.x + root.width} ${firstLineCenterY(root, root.y)}`
+        + ` H ${positionedChild.x} V ${firstLineCenterY(positionedChild, positionedChild.y)}`,
+      color: edgeColor('structure'),
+      targetKind: 'structure',
+      targetId: positionedChild.id,
+    })
+    let childCursor = childY + child.height + 12
+    child.children.forEach((item) => {
+      const result = placeIndentedTree(item, rightTrunkX + 24, childCursor, 22, bag)
+      bag.edges.push(edgeToChild(positionedChild, result.positioned))
+      childCursor = result.bottom + 10
+    })
+    rightCursorY = Math.max(childY + child.height, childCursor - 10) + 30
+  })
+
+  if (!bag.nodes.length) return bag
+  const minX = Math.min(...bag.nodes.map((node) => node.x)) - 52
+  const minY = Math.min(...bag.nodes.map((node) => node.y)) - 46
+  const shiftX = 52 - minX
+  const shiftY = 46 - minY
+  bag.nodes.forEach((node) => {
+    node.x += shiftX
+    node.y += shiftY
+    node.centerX += shiftX
+    node.centerY += shiftY
+  })
+  bag.edges.forEach((edge) => {
+    edge.path = shiftPath(edge.path, shiftX, shiftY)
+  })
+  return bag
+})
+
+const positionedNodes = computed(() => layout.value.nodes)
+const edges = computed(() => layout.value.edges)
+const visibleNodeById = computed(() => new Map(positionedNodes.value.map((node) => [node.id, node])))
+
+const canvasBounds = computed(() => {
+  if (!positionedNodes.value.length) return { x: 0, y: 0, width: 1, height: 1 }
+  const minX = Math.min(...positionedNodes.value.map((node) => node.x)) - 48
+  const minY = Math.min(...positionedNodes.value.map((node) => node.y)) - 36
+  const maxX = Math.max(...positionedNodes.value.map((node) => node.x + node.width)) + 48
+  const maxY = Math.max(...positionedNodes.value.map((node) => node.y + node.height)) + 48
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+})
+
+function edgeColor(kind: NodeKind): string {
+  const colors: Record<NodeKind, string> = {
+    structure: '#85aee0',
+    function: '#acd29e',
+    characteristic: '#a9c9ec',
+    failureMode: '#e7a1a1',
+    failureEffect: '#e8a8d2',
+    failureCause: '#edbf8e',
+    preventionControl: '#b7b2ec',
+    detectionControl: '#9bbbe9',
+  }
+  return colors[kind]
+}
+
+const canvasTransform = computed(() =>
+  `translate(${view.x} ${view.y}) scale(${view.scale})`)
+
+function measure() {
+  const rect = canvasHost.value?.getBoundingClientRect()
+  if (!rect) return
+  canvasSize.width = Math.max(320, Math.round(rect.width))
+  canvasSize.height = Math.max(360, Math.round(rect.height))
+}
+
+function fit() {
+  measure()
+  const bounds = canvasBounds.value
+  const scale = Math.min(
+    (canvasSize.width - 36) / Math.max(1, bounds.width),
+    (canvasSize.height - 36) / Math.max(1, bounds.height),
+    DEFAULT_SCALE,
+  )
+  view.scale = Math.max(MIN_SCALE, scale)
+  view.x = (canvasSize.width - bounds.width * view.scale) / 2 - bounds.x * view.scale
+  view.y = (canvasSize.height - bounds.height * view.scale) / 2 - bounds.y * view.scale
+}
+
+function resetView() {
+  measure()
+  view.scale = DEFAULT_SCALE
+  const root = positionedNodes.value.find((node) => node.root)
+  if (!root) {
+    view.x = 24
+    view.y = 24
+    return
+  }
+  view.x = canvasSize.width / 2 - (root.x + root.width / 2)
+  view.y = 72 - root.y
+}
+
+async function focusStructure(structureId: string) {
+  let structure = structureById.value.get(structureId)
+  if (!structure) return
+  const nextCollapsed = new Set(collapsedIds.value)
+  let parentId = structure.parentId
+  while (parentId) {
+    nextCollapsed.delete(`structure:${parentId}`)
+    structure = structureById.value.get(parentId)
+    parentId = structure?.parentId ?? null
+  }
+  if (nextCollapsed.size !== collapsedIds.value.size) collapsedIds.value = nextCollapsed
+  activeNodeId.value = `structure:${structureId}`
+  emit('select', structureId)
+  await nextTick()
+  const node = visibleNodeById.value.get(`structure:${structureId}`)
+  if (!node) return
+  measure()
+  view.x = canvasSize.width / 2 - node.centerX * view.scale
+  view.y = canvasSize.height / 2 - node.centerY * view.scale
+}
+
+async function focusCanvasNode(nodeId: string) {
+  const node = allCanvasNodes.value.find((item) => item.id === nodeId)
+  if (!node) return
+  if (!focusedNodeId.value) {
+    viewBeforeFocus = { scale: view.scale, x: view.x, y: view.y }
+  }
+  const nextCollapsed = new Set(collapsedIds.value)
+  nextCollapsed.delete(nodeId)
+  let parentId: string | null = node.parentId
+  while (parentId) {
+    nextCollapsed.delete(parentId)
+    parentId = allCanvasNodes.value.find((item) => item.id === parentId)?.parentId ?? null
+  }
+  collapsedIds.value = nextCollapsed
+  focusedNodeId.value = nodeId
+  activeNodeId.value = nodeId
+  emit('select', node.structureId || null)
+  closeContextMenu()
+  await nextTick()
+  const visible = visibleNodeById.value.get(nodeId)
+  if (!visible) return
+  measure()
+  view.x = canvasSize.width / 2 - visible.centerX * view.scale
+  view.y = canvasSize.height / 2 - visible.centerY * view.scale
+}
+
+function exitFocus() {
+  if (!focusedNodeId.value) return
+  focusedNodeId.value = null
+  if (viewBeforeFocus) {
+    view.scale = viewBeforeFocus.scale
+    view.x = viewBeforeFocus.x
+    view.y = viewBeforeFocus.y
+    viewBeforeFocus = null
+  }
+}
+
+function initializeView() {
+  if (initialViewApplied || !positionedNodes.value.length) return
+  resetView()
+  initialViewApplied = true
+}
+
+function zoomAt(nextScale: number, clientX: number, clientY: number) {
+  const rect = svgRef.value?.getBoundingClientRect()
+  if (!rect) return
+  const px = clientX - rect.left
+  const py = clientY - rect.top
+  const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale))
+  const worldX = (px - view.x) / view.scale
+  const worldY = (py - view.y) / view.scale
+  view.scale = scale
+  view.x = px - worldX * scale
+  view.y = py - worldY * scale
+}
+
+function zoomFromCenter(factor: number) {
+  const rect = svgRef.value?.getBoundingClientRect()
+  if (!rect) return
+  zoomAt(view.scale * factor, rect.left + rect.width / 2, rect.top + rect.height / 2)
+}
+
+function zoomIn() {
+  zoomFromCenter(1.16)
+}
+
+function zoomOut() {
+  zoomFromCenter(1 / 1.16)
+}
+
+function onWheel(event: WheelEvent) {
+  closeContextMenu()
+  const factor = Math.exp(-event.deltaY * 0.0012)
+  zoomAt(view.scale * factor, event.clientX, event.clientY)
+}
+
+function startPan(event: PointerEvent) {
+  if (event.button !== 0) return
+  closeContextMenu()
+  panning.value = true
+  panMoved = false
+  panStart = { x: event.clientX, y: event.clientY, tx: view.x, ty: view.y }
+  ;(event.currentTarget as SVGSVGElement).setPointerCapture?.(event.pointerId)
+}
+
+function movePan(event: PointerEvent) {
+  if (!panning.value) return
+  const dx = event.clientX - panStart.x
+  const dy = event.clientY - panStart.y
+  if (!panMoved && Math.hypot(dx, dy) < 3) return
+  panMoved = true
+  view.x = panStart.tx + dx
+  view.y = panStart.ty + dy
+}
+
+function endPan() {
+  panning.value = false
+  if (!panMoved) {
+    activeNodeId.value = null
+    emit('select', null)
+  }
+  panMoved = false
+}
+
+function openContextMenu(event: MouseEvent, node: PositionedNode) {
+  const rect = canvasHost.value?.getBoundingClientRect()
+  if (!rect) return
+  activeNodeId.value = node.id
+  emit('select', node.structureId || null)
+  const horizontalMargin = 166
+  contextMenu.value = {
+    node,
+    x: Math.max(horizontalMargin, Math.min(rect.width - horizontalMargin, event.clientX - rect.left)),
+    y: Math.max(170, Math.min(rect.height - 220, event.clientY - rect.top)),
+  }
+}
+
+function closeContextMenu() {
+  contextMenu.value = null
+}
+
+function findParentStructureId(node: CanvasNode): string | null {
+  if (!node.parentId) return null
+  return visibleNodeById.value.get(node.parentId)?.structureId ?? null
+}
+
+function findChildStructureId(node: CanvasNode): string | null {
+  return node.children.find((child) => child.kind === 'structure')?.structureId ?? null
+}
+
+function canvasNodeEvent(node: CanvasNode): CanvasNodeEvent {
+  return {
+    id: node.id,
+    kind: node.kind,
+    structureId: node.structureId,
+    rowId: node.rowId,
+    label: node.label,
+  }
+}
+
+function executeNodeAction(action: RadialAction, node: PositionedNode) {
+  const allowed = isRadialActionEnabled(action, node.kind, {
+    isRoot: Boolean(node.root),
+    hasChildren: node.hasChildren,
+    readonly: props.readonly,
+  })
+  if (!allowed) return
+  if (action === 'edit') {
+    onNodeDoubleClick(node)
+  } else if (action === 'delete') {
+    if (node.kind === 'function' || node.kind === 'characteristic') {
+      emit('delete-canvas-node', canvasNodeEvent(node))
+    } else if (node.rowId) emit('delete-row', node.rowId)
+    else if (node.kind === 'structure') emit('delete-node', node.structureId)
+  } else if (action === 'parent') {
+    const id = findParentStructureId(node)
+    if (id) emit('select', id)
+  } else if (action === 'child') {
+    const id = findChildStructureId(node)
+    if (id) emit('select', id)
+  } else if (action === 'focus') {
+    void focusCanvasNode(node.id)
+  } else if (action === 'function') {
+    if (node.kind === 'function') emit('edit-node', canvasNodeEvent(node))
+    else emit('add-node', { kind: 'function', structureId: node.structureId })
+  } else if (action === 'characteristic') {
+    if (node.kind === 'characteristic') emit('edit-node', canvasNodeEvent(node))
+    else emit('add-node', { kind: 'characteristic', structureId: node.structureId })
+  } else if (action === 'failure') {
+    emit('add-node', { kind: 'failureMode', structureId: node.structureId })
+  } else if (action === 'cause') {
+    if (node.kind === 'failureCause' && node.rowId) emit('edit-node', canvasNodeEvent(node))
+    else emit('add-node', {
+      kind: 'failureCause',
+      structureId: node.structureId,
+      sourceRowId: node.rowId,
+    })
+  } else if (action === 'effect') {
+    if (node.kind === 'failureEffect' && node.rowId) emit('edit-node', canvasNodeEvent(node))
+    else emit('add-node', {
+      kind: 'failureEffect',
+      structureId: node.structureId,
+      sourceRowId: node.rowId,
+    })
+  } else if (action === 'measure') {
+    const kind = node.kind === 'detectionControl' ? 'detectionControl' : 'preventionControl'
+    if (node.rowId) emit('edit-node', { ...canvasNodeEvent(node), kind })
+    else emit('add-node', { kind, structureId: node.structureId })
+  } else if (action === 'function-network') {
+    emit('show-network', 'function')
+  } else if (action === 'failure-network') {
+    emit('show-network', 'failure')
+  }
+}
+
+function runContextAction(action: RadialAction) {
+  const node = contextMenu.value?.node
+  if (!node) return
+  closeContextMenu()
+  executeNodeAction(action, node)
+}
+
+const activeNode = computed(() =>
+  activeNodeId.value ? visibleNodeById.value.get(activeNodeId.value) ?? null : null)
+const focusBreadcrumb = computed(() => {
+  if (!focusedNodeId.value) return []
+  const chain: string[] = []
+  let node = allCanvasNodes.value.find((item) => item.id === focusedNodeId.value)
+  let guard = 0
+  while (node && guard++ < 20) {
+    chain.unshift(node.label)
+    const parentId = node.parentId
+    node = parentId ? allCanvasNodes.value.find((item) => item.id === parentId) : undefined
+  }
+  return ['全部总览', ...chain]
+})
+
+function onContextKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null
+  if (target && (target.isContentEditable
+    || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+    || target.closest('[contenteditable="true"]'))) return
+  if (event.key === 'Escape') {
+    const hadContextMenu = Boolean(contextMenu.value)
+    if (hadContextMenu) closeContextMenu()
+    if (focusedNodeId.value) {
+      event.preventDefault()
+      exitFocus()
+      return
+    }
+    if (hadContextMenu) {
+      event.preventDefault()
+      return
+    }
+  }
+  const node = contextMenu.value?.node ?? activeNode.value
+  if (!node) return
+  let action: RadialAction | null = null
+  if (event.key === 'F2') {
+    action = 'edit'
+  } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    action = 'delete'
+  } else if (event.altKey) {
+    const key = event.key.toLowerCase()
+    const mapping: Record<string, RadialAction> = {
+      '0': 'parent',
+      '1': 'child',
+      '2': 'function',
+      '3': 'characteristic',
+      '4': 'failure',
+      '5': 'cause',
+      '6': 'effect',
+      '7': 'measure',
+      f: 'focus',
+      q: 'function-network',
+      w: 'failure-network',
+    }
+    action = mapping[key] ?? null
+  }
+  if (!action) return
+  const allowed = isRadialActionEnabled(action, node.kind, {
+    isRoot: Boolean(node.root),
+    hasChildren: node.hasChildren,
+    readonly: props.readonly,
+  })
+  if (!allowed) return
+  event.preventDefault()
+  closeContextMenu()
+  executeNodeAction(action, node)
+}
+
+function onNodeClick(node: PositionedNode) {
+  activeNodeId.value = node.id
+  emit('select', node.structureId || null)
+}
+
+function onNodeDoubleClick(node: PositionedNode) {
+  activeNodeId.value = node.id
+  if (node.kind !== 'structure') {
+    emit('edit-node', canvasNodeEvent(node))
+    return
+  }
+  const structure = structureById.value.get(node.structureId)
+  if (structure) emit('edit', structure)
+}
+
+function nodeClass(node: PositionedNode) {
+  return {
+    'is-selected': node.id === activeNodeId.value,
+    'is-focus': node.id === focusedNodeId.value,
+    'is-failure-info': !['structure', 'function'].includes(node.kind),
+  }
+}
+
+function toggleNode(node: PositionedNode) {
+  if (!node.hasChildren) return
+  const next = new Set(collapsedIds.value)
+  if (next.has(node.id)) next.delete(node.id)
+  else next.add(node.id)
+  collapsedIds.value = next
+}
+
+function expandAll() {
+  collapsedIds.value = new Set()
+}
+
+function collapseAll() {
+  collapsedIds.value = new Set(visibleNodes.value.filter((node) => node.hasChildren).map((node) => node.id))
+}
+
+function textStart(node: PositionedNode): number {
+  return node.badge ? 37 : 12
+}
+
+function nodeAnchorX(node: PositionedNode): number {
+  if (node.root) return node.width
+  return node.side === 'left' ? node.width : 0
+}
+
+const minimap = computed(() => {
+  const width = 150
+  const height = 98
+  const bounds = canvasBounds.value
+  const scale = Math.min((width - 12) / Math.max(1, bounds.width), (height - 12) / Math.max(1, bounds.height))
+  const offsetX = (width - bounds.width * scale) / 2
+  const offsetY = (height - bounds.height * scale) / 2
+  const point = (x: number, y: number) => ({
+    x: offsetX + (x - bounds.x) * scale,
+    y: offsetY + (y - bounds.y) * scale,
+  })
+  const positions = new Map(positionedNodes.value.map((node) => [node.id, node]))
+  const miniNodes = positionedNodes.value.map((node) => {
+    const p = point(node.x + node.width / 2, node.y + node.height / 2)
+    return { ...p, kind: node.kind, id: node.id }
+  })
+  const miniEdges = positionedNodes.value
+    .filter((node) => node.parentId)
+    .map((node) => {
+      const parent = node.parentId ? positions.get(node.parentId) : null
+      if (!parent) return null
+      const start = point(parent.x + parent.width / 2, parent.y + parent.height / 2)
+      const end = point(node.x + node.width / 2, node.y + node.height / 2)
+      return { id: `${parent.id}-${node.id}`, ...start, x2: end.x, y2: end.y }
+    })
+    .filter((edge): edge is { id: string; x: number; y: number; x2: number; y2: number } => edge != null)
+  const viewRect = point(-view.x / view.scale, -view.y / view.scale)
+  return {
+    width,
+    height,
+    scale,
+    miniNodes,
+    miniEdges,
+    viewport: {
+      x: viewRect.x,
+      y: viewRect.y,
+      width: canvasSize.width / view.scale * scale,
+      height: canvasSize.height / view.scale * scale,
+    },
+  }
+})
+
+async function exportImage() {
+  const content = svgRef.value?.querySelector('.tree-content')
+  if (!content) return
+  const bounds = canvasBounds.value
+  const width = Math.ceil(bounds.width)
+  const height = Math.ceil(bounds.height)
+  const clone = content.cloneNode(true) as SVGGElement
+  clone.removeAttribute('transform')
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${width} ${height}`)
+  svg.setAttribute('width', String(width))
+  svg.setAttribute('height', String(height))
+  const background = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  background.setAttribute('x', String(bounds.x))
+  background.setAttribute('y', String(bounds.y))
+  background.setAttribute('width', String(width))
+  background.setAttribute('height', String(height))
+  background.setAttribute('fill', '#ffffff')
+  const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
+  style.textContent = `
+    .tree-node text{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+    .edges path{fill:none;stroke-width:1.6}
+    .structure-shape{fill:#f0f5fa;stroke:#9cb8d4;stroke-width:1}
+    .structure-shape.root{fill:#5b7a99;stroke:#3e5871;stroke-width:1.4}
+    .selection-halo{fill:rgba(91,122,153,.05);stroke:#5b7a99;stroke-width:1.5}
+    .tree-node line{stroke:#7fa6d7;stroke-width:1.3}
+    .toggle-dot{fill:#fff;stroke:#8aafe0;stroke-width:1.5}
+    .node-text{dominant-baseline:middle;font-size:12px;fill:#334155}
+    .node-text.structure{fill:#355a7d;font-size:13px}
+    .node-text.function{fill:#389e0d}.node-text.characteristic{fill:#5b9bd5}
+    .root-text{fill:#fff;font-size:15px;font-weight:600}
+    .node-text.failureMode{fill:#e53935;font-weight:400}.node-text.failureEffect{fill:#d4519f}
+    .node-text.failureCause{fill:#d98237}.node-text.preventionControl{fill:#7263c7}
+    .node-text.detectionControl{fill:#4b74b6}.type-badge{fill:#fff;stroke:#94a3b8;stroke-width:1.2}
+    .badge-text{font-family:Arial,sans-serif;font-size:9px;font-weight:700;fill:#64748b}
+  `
+  svg.appendChild(background)
+  svg.appendChild(style)
+  svg.appendChild(clone)
+  const svgText = new XMLSerializer().serializeToString(svg)
+  const image = new Image()
+  const imageUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('SVG 图片渲染失败'))
+      image.src = imageUrl
+    })
+    const ratio = Math.min(2, 6000 / Math.max(width, height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * ratio))
+    canvas.height = Math.max(1, Math.round(height * ratio))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('无法创建图片画布')
+    ctx.scale(ratio, ratio)
+    ctx.drawImage(image, 0, 0, width, height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('PNG 生成失败')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'FMEA分析树.png'
+    link.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('分析树图片已导出')
+  } catch (error) {
+    ElMessage.error((error as Error).message || '导出图片失败')
+  } finally {
+    URL.revokeObjectURL(imageUrl)
+  }
+}
+
+onMounted(() => {
+  if (canvasHost.value) {
+    resizeObserver = new ResizeObserver(() => {
+      measure()
+      initializeView()
+    })
+    resizeObserver.observe(canvasHost.value)
+  }
+  window.addEventListener('keydown', onContextKeydown)
+  nextTick(initializeView)
+})
+
+watch(
+  () => positionedNodes.value.length,
+  () => nextTick(initializeView),
+)
+
+watch(() => props.selectedId, (id) => {
+  if (contextMenu.value && contextMenu.value.node.structureId !== id) closeContextMenu()
+  const currentActive = activeNodeId.value ? visibleNodeById.value.get(activeNodeId.value) : null
+  if (!id) activeNodeId.value = null
+  else if (!currentActive || currentActive.structureId !== id) activeNodeId.value = `structure:${id}`
+  if (id) {
+    const next = new Set(collapsedIds.value)
+    let node = structureById.value.get(id)
+    while (node?.parentId) {
+      next.delete(`structure:${node.parentId}`)
+      node = structureById.value.get(node.parentId)
+    }
+    if (next.size !== collapsedIds.value.size) collapsedIds.value = next
+  }
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  window.removeEventListener('keydown', onContextKeydown)
+})
+
+defineExpose({
+  focusStructure,
+  focusCanvasNode,
+  exitFocus,
+  fit,
+  resetView,
+  zoomIn,
+  zoomOut,
+  exportImage,
+  expandAll,
+  collapseAll,
+})
+</script>
+
+<template>
+  <div ref="canvasHost" class="fmea-tree-canvas" :class="{ 'is-panning': panning }">
+    <svg
+      ref="svgRef"
+      class="tree-svg"
+      :viewBox="`0 0 ${canvasSize.width} ${canvasSize.height}`"
+      role="tree"
+      aria-label="FMEA 结构、功能与失效分析树"
+      @wheel.prevent="onWheel"
+      @pointerdown="startPan"
+      @pointermove="movePan"
+      @pointerup="endPan"
+      @pointercancel="endPan"
+    >
+      <g class="tree-content" :transform="canvasTransform">
+        <g class="edges">
+          <path v-for="edge in edges" :key="edge.id" :d="edge.path" :stroke="edge.color" />
+        </g>
+        <g
+          v-for="node in positionedNodes"
+          :key="node.id"
+          class="tree-node"
+          :class="[node.kind, nodeClass(node)]"
+          :transform="`translate(${node.x} ${node.y})`"
+          role="treeitem"
+          tabindex="0"
+          @pointerdown.stop
+          @click.stop="onNodeClick(node)"
+          @dblclick.stop="onNodeDoubleClick(node)"
+          @contextmenu.prevent.stop="openContextMenu($event, node)"
+          @keydown.enter="onNodeClick(node)"
+        >
+          <rect
+            v-if="node.kind === 'structure'"
+            class="structure-shape"
+            :class="{ root: node.root }"
+            :width="node.width"
+            :height="node.height"
+            rx="5"
+          />
+          <rect
+            v-else-if="node.id === focusedNodeId"
+            class="focus-shape"
+            :width="node.width"
+            :height="node.height"
+            rx="5"
+          />
+          <rect
+            v-else-if="node.id === activeNodeId"
+            class="selection-halo"
+            x="-7"
+            y="-3"
+            :width="node.width + 14"
+            :height="node.height + 6"
+            rx="6"
+          />
+          <circle
+            v-if="node.hasChildren"
+            class="toggle-dot"
+            :class="{ large: node.kind === 'structure' }"
+            :cx="nodeAnchorX(node)"
+            :cy="firstLineCenterY(node)"
+            :r="node.kind === 'structure' ? 6.5 : 5"
+            @click.stop="toggleNode(node)"
+          />
+          <line
+            v-else
+            class="leaf-mark"
+            :x1="nodeAnchorX(node) - 4"
+            :x2="nodeAnchorX(node) + 4"
+            :y1="firstLineCenterY(node)"
+            :y2="firstLineCenterY(node)"
+          />
+          <line
+            v-if="node.hasChildren"
+            :x1="nodeAnchorX(node) - 3"
+            :x2="nodeAnchorX(node) + 3"
+            :y1="firstLineCenterY(node)"
+            :y2="firstLineCenterY(node)"
+          />
+          <line
+            v-if="node.hasChildren && collapsedIds.has(node.id)"
+            :x1="nodeAnchorX(node)"
+            :x2="nodeAnchorX(node)"
+            :y1="firstLineCenterY(node) - 3"
+            :y2="firstLineCenterY(node) + 3"
+          />
+          <template v-if="node.badge">
+            <rect class="type-badge" :class="node.kind" x="9" :y="firstLineCenterY(node) - 8"
+                  width="23" height="16" rx="3" />
+            <text class="badge-text" :class="node.kind" x="20.5" :y="firstLineCenterY(node) + 4"
+                  text-anchor="middle">{{ node.badge }}</text>
+          </template>
+          <text
+            v-if="node.kind === 'structure' && node.root"
+            class="node-text root-text"
+            :class="{ 'focus-text': node.id === focusedNodeId }"
+            :x="node.width / 2"
+            :y="firstLineCenterY(node) + 5"
+            text-anchor="middle"
+          >
+            <tspan v-for="(line, index) in node.lines" :key="index"
+                   :x="node.width / 2" :dy="index === 0 ? 0 : 19">
+              {{ line }}
+            </tspan>
+          </text>
+          <text
+            v-else
+            class="node-text"
+            :class="node.kind"
+            :data-focus="node.id === focusedNodeId ? 'true' : undefined"
+            :x="textStart(node)"
+            :y="firstLineCenterY(node) + 5"
+          >
+            <tspan v-for="(line, index) in node.lines" :key="index"
+                   :x="textStart(node)" :dy="index === 0 ? 0 : 18">
+              {{ line }}
+            </tspan>
+          </text>
+          <title>{{ node.label }}{{ node.detail ? ` · ${node.detail}` : '' }}</title>
+        </g>
+      </g>
+    </svg>
+
+    <FmeaRadialMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y"
+                    :node-kind="contextMenu.node.kind" :is-root="Boolean(contextMenu.node.root)"
+                    :has-children="contextMenu.node.hasChildren" :readonly="readonly"
+                    @close="closeContextMenu" @action="runContextAction" />
+
+    <div v-if="focusedNodeId" class="focus-bar">
+      <span class="focus-breadcrumb">
+        <template v-for="(item, index) in focusBreadcrumb" :key="`${item}-${index}`">
+          <i v-if="index">›</i><b>{{ item }}</b>
+        </template>
+      </span>
+      <button type="button" title="退出聚焦（Esc）" @click="exitFocus">退出聚焦 · Esc</button>
+    </div>
+
+    <div class="tree-legend" :class="{ 'has-focus': focusedNodeId }">
+      <span><i class="line structure" />结构</span>
+      <span><i class="line function" />功能</span>
+      <span><i class="line characteristic" />特性/要求</span>
+      <span><i class="line failure-chain" />失效链 FM · FE · FC · PC/DC</span>
+      <span>{{ positionedNodes.length }} 个可见节点</span>
+    </div>
+
+    <div class="zoom-toolbar">
+      <button type="button" title="缩小" @click="zoomOut">−</button>
+      <button type="button" title="放大" @click="zoomIn">＋</button>
+      <button type="button" title="适应画布" @click="fit">◎</button>
+      <button type="button" title="复位视图（100%）" @click="resetView">↺</button>
+      <button type="button" title="导出图片" @click="exportImage">图</button>
+      <button type="button" title="展开全部" @click="expandAll">全</button>
+      <button type="button" title="收起全部" @click="collapseAll">收</button>
+    </div>
+
+    <svg class="minimap" :viewBox="`0 0 ${minimap.width} ${minimap.height}`" aria-hidden="true">
+      <path v-for="edge in minimap.miniEdges" :key="edge.id"
+            :d="`M ${edge.x} ${edge.y} H ${(edge.x + edge.x2) / 2} V ${edge.y2} H ${edge.x2}`" />
+      <circle v-for="node in minimap.miniNodes" :key="node.id"
+              :cx="node.x" :cy="node.y" r="1.8" :class="node.kind" />
+      <rect class="viewport" :x="minimap.viewport.x" :y="minimap.viewport.y"
+            :width="minimap.viewport.width" :height="minimap.viewport.height" />
+    </svg>
+
+    <el-empty v-if="!structures.length" class="canvas-empty"
+              description="还没有 FMEA 结构，请先引用产品结构树或映射 PFD" />
+  </div>
+</template>
+
+<style scoped lang="scss">
+.fmea-tree-canvas {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 210px);
+  min-height: 570px;
+  overflow: hidden;
+  border: 1px solid var(--apqp-border);
+  border-radius: var(--apqp-radius);
+  background: #fff;
+  cursor: grab;
+
+  &.is-panning {
+    cursor: grabbing;
+  }
+}
+
+.tree-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.edges path {
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.tree-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.structure-shape {
+  fill: #f0f5fa;
+  stroke: #9cb8d4;
+  stroke-width: 1;
+
+  &.root {
+    fill: #5b7a99;
+    stroke: #3e5871;
+    stroke-width: 1.4;
+  }
+}
+
+.tree-node.is-selected .structure-shape:not(.root) {
+  stroke: #4b6478;
+  stroke-width: 2;
+}
+
+.tree-node.is-selected .structure-shape.root {
+  stroke: #2f4858;
+  stroke-width: 2.5;
+}
+
+.tree-node.is-selected .node-text:not(.root-text) {
+  font-weight: 700;
+}
+
+.tree-node.is-focus .structure-shape,
+.focus-shape {
+  fill: #26384a;
+  stroke: #122434;
+  stroke-width: 2.4;
+}
+
+.node-text[data-focus="true"],
+.node-text.focus-text {
+  fill: #fff !important;
+  font-weight: 700;
+}
+
+.selection-halo {
+  fill: rgba(91, 122, 153, 0.05);
+  stroke: #5b7a99;
+  stroke-width: 1.5;
+}
+
+.toggle-dot {
+  fill: #fff;
+  stroke: #8aafe0;
+  stroke-width: 1.5;
+
+  &.large {
+    stroke-width: 1.8;
+  }
+
+  &.active {
+    cursor: pointer;
+  }
+}
+
+.tree-node line {
+  stroke: #7fa6d7;
+  stroke-width: 1.3;
+  pointer-events: none;
+}
+
+.node-text {
+  dominant-baseline: middle;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 12px;
+  fill: #334155;
+
+  &.structure {
+    fill: #355a7d;
+    font-size: 13px;
+  }
+
+  &.function {
+    fill: #389e0d;
+  }
+
+  &.characteristic {
+    fill: #5b9bd5;
+  }
+
+  &.failureMode {
+    fill: #e53935;
+    font-weight: 400;
+  }
+
+  &.failureEffect {
+    fill: #d4519f;
+  }
+
+  &.failureCause {
+    fill: #d98237;
+  }
+
+  &.preventionControl {
+    fill: #7263c7;
+  }
+
+  &.detectionControl {
+    fill: #4b74b6;
+  }
+}
+
+.root-text {
+  fill: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.type-badge {
+  fill: #fff;
+  stroke: #94a3b8;
+  stroke-width: 1.2;
+
+  &.failureMode { stroke: #64748b; }
+  &.failureEffect { stroke: #d4519f; }
+  &.failureCause { stroke: #d98237; }
+  &.preventionControl { stroke: #7263c7; }
+  &.detectionControl { stroke: #4b74b6; }
+}
+
+.badge-text {
+  fill: #64748b;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+
+  &.failureEffect { fill: #d4519f; }
+  &.failureCause { fill: #d98237; }
+  &.preventionControl { fill: #7263c7; }
+  &.detectionControl { fill: #4b74b6; }
+}
+
+.tree-legend {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 5px 9px;
+  border: 1px solid var(--apqp-border);
+  border-radius: 4px;
+  color: var(--apqp-text-muted);
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 10px;
+
+  &.has-focus {
+    top: 52px;
+  }
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .line {
+    display: inline-block;
+    width: 16px;
+    height: 2px;
+    background: #85aee0;
+
+    &.function {
+      background: #acd29e;
+    }
+
+    &.characteristic {
+      background: #a9c9ec;
+    }
+
+    &.failure-chain {
+      background: linear-gradient(90deg, #94a3b8, #e8a8d2, #edbf8e, #b7b2ec);
+    }
+  }
+}
+
+.focus-bar {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 180px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid #bfd0df;
+  border-radius: 5px;
+  background: rgba(248, 251, 254, 0.96);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+
+  .focus-breadcrumb {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    color: #52677a;
+    font-size: 11px;
+    white-space: nowrap;
+
+    b {
+      overflow: hidden;
+      max-width: 180px;
+      font-weight: 500;
+      text-overflow: ellipsis;
+    }
+
+    i {
+      color: #9aacbb;
+      font-style: normal;
+    }
+  }
+
+  button {
+    flex: none;
+    padding: 4px 9px;
+    border: 1px solid #d97875;
+    border-radius: 4px;
+    color: #a9433f;
+    background: #fff;
+    font-size: 11px;
+    cursor: pointer;
+  }
+}
+
+.zoom-toolbar {
+  position: absolute;
+  right: 22px;
+  bottom: 132px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #e9918e;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+
+  button {
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.45);
+    color: #fff;
+    background: transparent;
+    font-size: 17px;
+    cursor: pointer;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+  }
+}
+
+.minimap {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+  width: 150px;
+  height: 98px;
+  border: 1px solid var(--apqp-border);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: var(--apqp-shadow);
+
+  path {
+    fill: none;
+    stroke: #cbd5e1;
+    stroke-width: 0.7;
+  }
+
+  circle {
+    fill: #8aafe0;
+
+    &.function {
+      fill: #acd29e;
+    }
+
+    &.characteristic {
+      fill: #a9c9ec;
+    }
+
+    &.failureMode {
+      fill: #94a3b8;
+    }
+
+    &.failureEffect {
+      fill: #e8a8d2;
+    }
+
+    &.failureCause {
+      fill: #edbf8e;
+    }
+
+    &.preventionControl {
+      fill: #b7b2ec;
+    }
+
+    &.detectionControl {
+      fill: #9bbbe9;
+    }
+  }
+
+  .viewport {
+    fill: rgba(239, 145, 142, 0.12);
+    stroke: #e26f6a;
+    stroke-width: 1.4;
+  }
+}
+
+.canvas-empty {
+  position: absolute;
+  inset: 52px 0 0;
+  background: #fff;
+}
+</style>

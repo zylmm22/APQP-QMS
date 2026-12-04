@@ -1,0 +1,2078 @@
+[
+  {
+    "code": "P2-01",
+    "name": "DFMEA",
+    "rev": "1.1",
+    "standard": "AIAG-VDA FMEA 手册（2019）七步法 · 阶段 2 输出",
+    "purpose": "本表单是 DFMEA 的签署记录。分析本身在 FMEA 工作台完成，这里汇总范围、AP 结论与遗留风险。",
+    "module": {
+      "key": "fmea",
+      "arg": "DFMEA",
+      "label": "打开 DFMEA 工作台",
+      "path": "/tools/fmea"
+    },
+    "sections": [
+      {
+        "key": "scope",
+        "title": "1. 分析范围",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "subject",
+            "label": "分析对象",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "boundary",
+            "label": "边界（含 / 不含）",
+            "type": "textarea",
+            "span": 12,
+            "hint": "七步法第 1 步：明确系统边界与相邻系统，避免后续结构分析漏项或越界"
+          },
+          {
+            "k": "version",
+            "label": "设计版本 / 图纸版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "team",
+            "label": "FMEA 团队",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "started",
+            "label": "启动日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "finished",
+            "label": "完成日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "reference",
+            "label": "参考的类似产品 / 基础 FMEA",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "risk",
+        "title": "2. 高风险项与处置（AP = 高）",
+        "type": "table",
+        "rows": 5,
+        "hint": "AP=高 的行必须给出处置决定；无处置决定时不允许发布（系统强制）",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "chain",
+            "label": "失效链（影响 → 模式 → 原因）",
+            "width": 300
+          },
+          {
+            "k": "s",
+            "label": "S",
+            "width": 60
+          },
+          {
+            "k": "o",
+            "label": "O",
+            "width": 60
+          },
+          {
+            "k": "d",
+            "label": "D",
+            "width": 60
+          },
+          {
+            "k": "ap",
+            "label": "AP",
+            "width": 70,
+            "type": "select",
+            "options": [
+              "高",
+              "中",
+              "低"
+            ]
+          },
+          {
+            "k": "decision",
+            "label": "处置决定",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "降低",
+              "接受",
+              "转移"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 240
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90
+          },
+          {
+            "k": "status",
+            "label": "措施进度",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "未开始",
+              "进行中",
+              "已关闭"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "output",
+        "title": "3. 输出与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "specialChars",
+            "label": "识别的特殊特性",
+            "type": "textarea",
+            "span": 12,
+            "hint": "DFMEA 的 S≥9 或顾客指定的失效后果，应输出到 P2-11 特殊特性清单"
+          },
+          {
+            "k": "dvpInput",
+            "label": "对 DVP&R 的输入",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "openRisk",
+            "label": "未关闭风险与残余风险",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "可进入设计验证",
+              "需局部再分析",
+              "需重新设计"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-02",
+    "name": "DVP&R 设计验证计划与报告",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（Design Verification Plan & Report）",
+    "purpose": "把每条设计特性对应到一项可执行的验证试验，并记录结果与判定。DVP&R 是 DFMEA 有效性的证据。",
+    "sections": [
+      {
+        "key": "dvp",
+        "title": "1. 验证项与结果",
+        "type": "table",
+        "rows": 11,
+        "required": true,
+        "hint": "以下 11 行为 AIAG APQP 第 3 版常见验证项基线（含 IEC 60068 系列），可直接修改或增删；每条特殊特性至少对应一项试验",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "charNo",
+            "label": "特性编号",
+            "width": 110
+          },
+          {
+            "k": "requirement",
+            "label": "设计特性 / 要求",
+            "width": 200
+          },
+          {
+            "k": "test",
+            "label": "验证项目",
+            "width": 180,
+            "prefilled": true
+          },
+          {
+            "k": "method",
+            "label": "试验方法 / 标准",
+            "width": 180,
+            "prefilled": true
+          },
+          {
+            "k": "criteria",
+            "label": "接受准则",
+            "width": 170,
+            "prefilled": true
+          },
+          {
+            "k": "sample",
+            "label": "样本量与来源",
+            "width": 140
+          },
+          {
+            "k": "owner",
+            "label": "责任工程师",
+            "width": 110
+          },
+          {
+            "k": "planned",
+            "label": "计划完成",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "actual",
+            "label": "实际完成",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "result",
+            "label": "实测结果",
+            "width": 160
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 90,
+            "type": "select",
+            "options": [
+              "通过",
+              "不通过",
+              "待定",
+              "进行中"
+            ]
+          },
+          {
+            "k": "report",
+            "label": "报告编号",
+            "width": 130
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "test": "尺寸与外观",
+            "method": "全尺寸测量 / 目视",
+            "criteria": "符合图纸与外观标准"
+          },
+          {
+            "no": "2",
+            "test": "电气性能",
+            "method": "按产品规范测量",
+            "criteria": "符合产品规范"
+          },
+          {
+            "no": "3",
+            "test": "温度特性",
+            "method": "温度箱 + 参数测量",
+            "criteria": "温度系数 / 温漂在规范内"
+          },
+          {
+            "no": "4",
+            "test": "额定负载",
+            "method": "额定负载加载至热稳定",
+            "criteria": "无失效，参数变化在规范内"
+          },
+          {
+            "no": "5",
+            "test": "耐电压与绝缘",
+            "method": "耐压 / 绝缘电阻测试",
+            "criteria": "无击穿，绝缘电阻 ≥ 规定值"
+          },
+          {
+            "no": "6",
+            "test": "可焊性",
+            "method": "IEC 60068-2-20",
+            "criteria": "焊料润湿良好，无不上锡"
+          },
+          {
+            "no": "7",
+            "test": "耐焊接热",
+            "method": "IEC 60068-2-20",
+            "criteria": "试验后参数变化在规范内"
+          },
+          {
+            "no": "8",
+            "test": "温度循环",
+            "method": "IEC 60068-2-14",
+            "criteria": "无机械损伤，参数变化在规范内"
+          },
+          {
+            "no": "9",
+            "test": "振动与冲击",
+            "method": "IEC 60068-2-6 / -2-27",
+            "criteria": "无机械损伤，参数正常"
+          },
+          {
+            "no": "10",
+            "test": "寿命试验",
+            "method": "产品规范规定的寿命试验",
+            "criteria": "规定寿命后性能变化 ≤ 规范限值"
+          },
+          {
+            "no": "11",
+            "test": "包装与运输",
+            "method": "ISTA 1A / 顾客包装规范",
+            "criteria": "包装完好，产品无损伤"
+          }
+        ]
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 覆盖性与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "coverage",
+            "label": "覆盖性说明",
+            "type": "textarea",
+            "span": 12,
+            "hint": "哪些 DFMEA 失效原因已由哪项试验覆盖；未覆盖的说明理由"
+          },
+          {
+            "k": "uncovered",
+            "label": "未覆盖风险与补充验证",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "failures",
+            "label": "不通过项的处理",
+            "type": "textarea",
+            "span": 12,
+            "hint": "回到 DFMEA 重评 S/O/D，或修改设计后重新验证"
+          },
+          {
+            "k": "verdict",
+            "label": "总体结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "验证通过",
+              "部分通过",
+              "未通过"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-03",
+    "name": "设计评审记录",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出",
+    "purpose": "记录跨职能设计评审的检查项、结论与遗留问题，形成闭环。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 评审信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "milestone",
+            "label": "评审阶段",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "概念设计评审",
+              "设计评审",
+              "设计验证评审",
+              "最终设计评审"
+            ]
+          },
+          {
+            "k": "reviewDate",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "subject",
+            "label": "评审对象与版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "attendees",
+            "label": "参加人",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "basis",
+            "label": "评审依据",
+            "type": "textarea",
+            "span": 12,
+            "hint": "设计输入、DFMEA、图纸/规范、类似产品经验、法规要求"
+          }
+        ]
+      },
+      {
+        "key": "items",
+        "title": "2. 评审检查项",
+        "type": "table",
+        "rows": 10,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "dim",
+            "label": "评审维度",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "设计输入",
+              "结构 / 功能",
+              "失效风险",
+              "DFM / DFA",
+              "法规 / 安全",
+              "可维护性",
+              "成本",
+              "其他"
+            ],
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "检查项",
+            "width": 220,
+            "fixed": true
+          },
+          {
+            "k": "requirement",
+            "label": "要求",
+            "width": 200,
+            "fixed": true
+          },
+          {
+            "k": "conformity",
+            "label": "符合性",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "符合",
+              "部分符合",
+              "不符合",
+              "不适用"
+            ]
+          },
+          {
+            "k": "issue",
+            "label": "问题描述",
+            "width": 220
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 200
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90
+          },
+          {
+            "k": "due",
+            "label": "期限",
+            "width": 110,
+            "type": "date"
+          },
+          {
+            "k": "status",
+            "label": "关闭状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "开放",
+              "已关闭"
+            ]
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "dim": "设计输入",
+            "item": "顾客要求 / CSR 完整性",
+            "requirement": "所有 VOC 已转化为技术要求并确认"
+          },
+          {
+            "no": "2",
+            "dim": "设计输入",
+            "item": "法规与安全要求",
+            "requirement": "适用法规与认证清单已识别并纳入设计"
+          },
+          {
+            "no": "3",
+            "dim": "结构 / 功能",
+            "item": "结构与公差链",
+            "requirement": "关键配合公差链已计算，功能满足要求"
+          },
+          {
+            "no": "4",
+            "dim": "失效风险",
+            "item": "DFMEA 完整性",
+            "requirement": "高风险项均有措施且 AP 降到可接受"
+          },
+          {
+            "no": "5",
+            "dim": "失效风险",
+            "item": "DVP&R 覆盖",
+            "requirement": "每条特殊特性至少一项验证"
+          },
+          {
+            "no": "6",
+            "dim": "DFM / DFA",
+            "item": "可制造性与装配性",
+            "requirement": "关键特性在现有工艺能力内"
+          },
+          {
+            "no": "7",
+            "dim": "DFM / DFA",
+            "item": "材料与供应商",
+            "requirement": "材料符合规范，供应商具备资质"
+          },
+          {
+            "no": "8",
+            "dim": "可维护性",
+            "item": "服务与维修",
+            "requirement": "现场可更换 / 可维修性满足要求"
+          },
+          {
+            "no": "9",
+            "dim": "成本",
+            "item": "目标成本",
+            "requirement": "设计方案成本在目标范围内"
+          },
+          {
+            "no": "10",
+            "dim": "其他",
+            "item": "包装与标识",
+            "requirement": "包装防护与标识满足顾客要求"
+          }
+        ],
+        "hint": "评审检查项已按 APQP 设计评审维度预置；逐项判定符合性并跟踪问题关闭",
+        "required": true
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 评审结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "通过",
+              "有条件通过",
+              "不通过"
+            ]
+          },
+          {
+            "k": "open",
+            "label": "遗留问题",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "followUp",
+            "label": "跟踪与下次评审安排",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-04",
+    "name": "图纸清单",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出",
+    "purpose": "受控管理设计输出的图纸与数模，确保生产与检验使用同一版本。",
+    "sections": [
+      {
+        "key": "drawings",
+        "title": "1. 图纸清单",
+        "type": "table",
+        "rows": 6,
+        "required": true,
+        "columns": [
+          {
+            "k": "drawingNo",
+            "label": "图号",
+            "width": 140
+          },
+          {
+            "k": "name",
+            "label": "名称",
+            "width": 180
+          },
+          {
+            "k": "version",
+            "label": "版本",
+            "width": 80
+          },
+          {
+            "k": "effective",
+            "label": "生效日期",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "partNo",
+            "label": "零件号",
+            "width": 140
+          },
+          {
+            "k": "specialMark",
+            "label": "关键 / 特殊特性标注",
+            "width": 200
+          },
+          {
+            "k": "changeStatus",
+            "label": "变更状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "未变更",
+              "变更中",
+              "已变更"
+            ]
+          },
+          {
+            "k": "distribution",
+            "label": "发放对象",
+            "width": 160
+          }
+        ],
+        "hint": "按图号逐张登记；版本必须是已受控的最新版，作废版本一律注明"
+      },
+      {
+        "key": "control",
+        "title": "2. 技术资料受控",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "controlMethod",
+            "label": "图纸与技术资料的受控方式",
+            "type": "textarea",
+            "span": 12,
+            "hint": "受控发放、回收、作废标识的做法；电子图档的版本管理规则"
+          },
+          {
+            "k": "note",
+            "label": "说明",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-05",
+    "name": "初始 BOM",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出",
+    "purpose": "建立产品结构与用料基线，供材料规范、供应商开发与成本核算使用。",
+    "sections": [
+      {
+        "key": "bom",
+        "title": "1. 物料清单",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "columns": [
+          {
+            "k": "level",
+            "label": "层级",
+            "width": 70
+          },
+          {
+            "k": "code",
+            "label": "物料编码",
+            "width": 130
+          },
+          {
+            "k": "name",
+            "label": "物料名称",
+            "width": 170
+          },
+          {
+            "k": "spec",
+            "label": "规格 / 型号",
+            "width": 180
+          },
+          {
+            "k": "qty",
+            "label": "用量",
+            "width": 80
+          },
+          {
+            "k": "unit",
+            "label": "单位",
+            "width": 70
+          },
+          {
+            "k": "supplier",
+            "label": "供应商 / 来源",
+            "width": 150
+          },
+          {
+            "k": "keyPart",
+            "label": "是否关键件",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "是",
+              "否"
+            ]
+          },
+          {
+            "k": "material",
+            "label": "材料",
+            "width": 130
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 160
+          }
+        ],
+        "hint": "按层级从总成到零件逐层拆开；每一行都要能追溯到图纸或零件号。示例：层级 2，物料编码 CHR-001，名称「氧化铝瓷基体」，规格 10×5×1 mm，用量 1，单位 pcs。"
+      },
+      {
+        "key": "note",
+        "title": "2. 说明",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "keyParts",
+            "label": "关键件 / 长周期件清单与风险",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "singleSource",
+            "label": "单一来源物料与替代方案",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-06",
+    "name": "样件试制报告",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出",
+    "purpose": "记录原型样件的制造过程与问题，为设计验证与过程设计提供实际证据。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 试制信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "batch",
+            "label": "试制批次",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "qty",
+            "label": "试制数量",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "试制日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "purpose",
+            "label": "试制目的与依据",
+            "type": "text",
+            "span": 6,
+            "hint": "设计验证 / 顾客样件 / 工艺摸底"
+          },
+          {
+            "k": "condition",
+            "label": "试制条件（人 / 机 / 料 / 法 / 环）",
+            "type": "textarea",
+            "span": 12,
+            "hint": "样件是手工/临时工装还是正式工装——必须写明，避免被当作量产能力证据"
+          }
+        ]
+      },
+      {
+        "key": "issues",
+        "title": "2. 试制过程与问题",
+        "type": "table",
+        "rows": 5,
+        "columns": [
+          {
+            "k": "step",
+            "label": "工序",
+            "width": 140
+          },
+          {
+            "k": "input",
+            "label": "投入",
+            "width": 90
+          },
+          {
+            "k": "output",
+            "label": "产出",
+            "width": 90
+          },
+          {
+            "k": "defect",
+            "label": "不良数",
+            "width": 90
+          },
+          {
+            "k": "issue",
+            "label": "主要问题",
+            "width": 240
+          },
+          {
+            "k": "cause",
+            "label": "原因",
+            "width": 200
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 220
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90
+          },
+          {
+            "k": "status",
+            "label": "问题状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "未解决",
+              "解决中",
+              "已解决"
+            ]
+          }
+        ],
+        "hint": "示例：工序「激光调阻」投入 100 件、产出 96 件、不良 4 件；问题「切槽深度不均」，原因「镜片污染」，措施「每班清洁并点检功率」。"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verification",
+            "label": "样件验证结果",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "designChange",
+            "label": "是否需要设计更改",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "满足设计验证要求",
+              "需改进后重新试制",
+              "不具备继续条件"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-07",
+    "name": "设计变更记录",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出",
+    "purpose": "记录设计变更的原因、影响范围与批准，确保图纸、FMEA、控制计划同步更新。",
+    "sections": [
+      {
+        "key": "changes",
+        "title": "1. 变更记录",
+        "type": "table",
+        "rows": 6,
+        "required": true,
+        "hint": "「会影响什么」写到具体文件，例如图纸、DFMEA、控制计划；涉及顾客要求或特殊特性的变更，必须先取得顾客书面同意。只改图纸不改 FMEA 是常见的审核问题。",
+        "columns": [
+          {
+            "k": "crNo",
+            "label": "变更单号",
+            "width": 130
+          },
+          {
+            "k": "date",
+            "label": "日期",
+            "width": 110,
+            "type": "date"
+          },
+          {
+            "k": "content",
+            "label": "改了什么",
+            "width": 240
+          },
+          {
+            "k": "reason",
+            "label": "为什么改",
+            "width": 200
+          },
+          {
+            "k": "scope",
+            "label": "会影响什么（图纸/规范/FMEA/控制计划/PPAP）",
+            "width": 260,
+            "hint": "图纸 / 规范 / DFMEA / PFMEA / 控制计划 / PPAP / 顾客批准"
+          },
+          {
+            "k": "risk",
+            "label": "风险与应对",
+            "width": 200
+          },
+          {
+            "k": "approvedBy",
+            "label": "批准人",
+            "width": 100
+          },
+          {
+            "k": "newVersion",
+            "label": "生效版本",
+            "width": 110
+          },
+          {
+            "k": "notify",
+            "label": "要通知谁",
+            "width": 160
+          },
+          {
+            "k": "status",
+            "label": "当前进度",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "草稿",
+              "评审中",
+              "已批准",
+              "实施中",
+              "已实施",
+              "已验证",
+              "已关闭"
+            ]
+          },
+          {
+            "k": "customerApproval",
+            "label": "顾客是否已同意",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "已同意",
+              "待同意",
+              "不适用"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "control",
+        "title": "2. 变更控制要求",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "approvalRule",
+            "label": "变更分级与审批权限",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "customerApproval",
+            "label": "需顾客批准的变更类型",
+            "type": "textarea",
+            "span": 12,
+            "hint": "影响形状、配合、功能、耐久性的变更，以及特殊特性变更，通常必须先获顾客书面同意"
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-08",
+    "name": "DFM / DFA 与可服务性设计",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（DFM & DFA & Serviceability）",
+    "purpose": "在设计冻结前确认零件可制造、可装配、可维修；这些结论直接决定后面的工序数、工装数量与售后成本。",
+    "sections": [
+      {
+        "key": "checks",
+        "title": "1. 可制造 / 可装配 / 可服务检查",
+        "type": "table",
+        "rows": 8,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "检查项",
+            "width": 240,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "current",
+            "label": "设计现状",
+            "width": 240,
+            "type": "text"
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "符合",
+              "需改进",
+              "不适用"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "改进措施",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "no": "1",
+            "item": "零件数量与紧固件最少化"
+          },
+          {
+            "no": "2",
+            "item": "防错设计（只能以一种方式装配）"
+          },
+          {
+            "no": "3",
+            "item": "装配方向与操作空间"
+          },
+          {
+            "no": "4",
+            "item": "公差可制造性（与工艺能力匹配）"
+          },
+          {
+            "no": "5",
+            "item": "标准件 / 通用件使用"
+          },
+          {
+            "no": "6",
+            "item": "材料可获得性与替代料"
+          },
+          {
+            "no": "7",
+            "item": "测试点与测量可达性"
+          },
+          {
+            "no": "8",
+            "item": "维修与现场更换可达性"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "逐项判定；「需改进」必须写措施与责任人"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "serviceability",
+            "label": "可服务性要求（备件、维修级别）",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "设计可制造",
+              "需改进后冻结",
+              "不可制造"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-09",
+    "name": "工程规范清单",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（工程规范）",
+    "purpose": "工程规范规定产品必须满足的性能与试验要求，是 DVP&R 和检验规范的判定依据。本表登记组织自编规范与顾客规范，避免「规范散落在个人电脑里」。",
+    "sections": [
+      {
+        "key": "specs",
+        "title": "1. 工程规范",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "规范编号",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "name",
+            "label": "名称",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "rev",
+            "label": "版本",
+            "width": 80,
+            "type": "text"
+          },
+          {
+            "k": "issued",
+            "label": "发布日期",
+            "width": 110,
+            "type": "date"
+          },
+          {
+            "k": "scope",
+            "label": "适用范围",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "charNo",
+            "label": "关联特性 / 图号",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "k": "source",
+            "label": "来源",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "顾客规范",
+              "组织规范",
+              "行业标准",
+              "法规"
+            ]
+          },
+          {
+            "k": "status",
+            "label": "文件状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "生效",
+              "作废",
+              "草稿"
+            ]
+          }
+        ],
+        "required": true,
+        "hint": "只登记受控版本；作废版本在此标注，不得出现在检验依据中"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "gaps",
+            "label": "规范缺口与临时措施",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "规范齐备",
+              "存在缺口"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-10",
+    "name": "材料规范清单",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（材料规范）",
+    "purpose": "材料规范约束来料的成分、性能与法规符合性（RoHS / REACH / ELV），是材料试验报告与供应商来料检验的依据。",
+    "sections": [
+      {
+        "key": "materials",
+        "title": "1. 关键材料",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "材料牌号 / 名称",
+            "width": 170,
+            "type": "text"
+          },
+          {
+            "k": "standard",
+            "label": "执行标准",
+            "width": 170,
+            "type": "text"
+          },
+          {
+            "k": "supplier",
+            "label": "供应商",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "k": "params",
+            "label": "关键参数",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "method",
+            "label": "试验方法",
+            "width": 160,
+            "type": "text"
+          },
+          {
+            "k": "compliance",
+            "label": "法规符合性",
+            "width": 150,
+            "type": "select",
+            "options": [
+              "RoHS/REACH 符合",
+              "IMDS 已提交",
+              "不适用"
+            ]
+          },
+          {
+            "k": "status",
+            "label": "材料状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "已批准",
+              "待验证",
+              "禁用"
+            ]
+          }
+        ],
+        "required": true,
+        "hint": "关键材料（含镀层、焊料、绝缘材料）逐一登记"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "change",
+            "label": "材料变更控制要求",
+            "type": "textarea",
+            "span": 12,
+            "hint": "材料变更属于 4M 变更，必须走 P1-11 变更日志并通知顾客"
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "材料清单完整",
+              "需补充"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-11",
+    "name": "产品和过程特殊特性（确认）",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出；承接阶段 1 初始清单",
+    "purpose": "阶段 1 只是「初始识别」，进入设计冻结前必须由顾客与组织共同确认 CC / SC 清单，并把它贯穿到 PFMEA、控制计划、检验规范与作业指导书。",
+    "sections": [
+      {
+        "key": "chars",
+        "title": "1. 确认后的特殊特性",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "特性编号",
+            "width": 110,
+            "type": "text"
+          },
+          {
+            "k": "name",
+            "label": "特性描述",
+            "width": 190,
+            "type": "text"
+          },
+          {
+            "k": "kind",
+            "label": "类别",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "产品特性",
+              "过程特性"
+            ]
+          },
+          {
+            "k": "customerMark",
+            "label": "顾客标识 / 符号",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "k": "orgMark",
+            "label": "组织标识 / 符号",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "k": "source",
+            "label": "来源",
+            "width": 120,
+            "type": "select",
+            "options": [
+              "顾客指定",
+              "法规",
+              "DFMEA",
+              "组织识别"
+            ]
+          },
+          {
+            "k": "process",
+            "label": "涉及工序",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "control",
+            "label": "控制方法",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "status",
+            "label": "确认状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "已确认",
+              "待顾客确认",
+              "已取消"
+            ]
+          }
+        ],
+        "required": true,
+        "hint": "必须与 P1-05 初始清单逐条对照，差异在此说明"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 传递与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "diff",
+            "label": "与初始清单的差异说明",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "flowDown",
+            "label": "向下游传递（PFMEA / CP / 检验 / SOP）",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "清单已确认",
+              "待顾客确认",
+              "需重新识别"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-12",
+    "name": "量具与试验设备要求",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（量具和测试设备要求）",
+    "purpose": "在设计阶段就确定每项特殊特性用什么量具测、量具要什么量程与分辨力、要买几台，避免试生产时才发现「没有合适的量具」。",
+    "sections": [
+      {
+        "key": "gages",
+        "title": "1. 量具与试验设备需求",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "type": "text"
+          },
+          {
+            "k": "charNo",
+            "label": "要测什么特性",
+            "width": 170,
+            "type": "text"
+          },
+          {
+            "k": "gauge",
+            "label": "量具 / 设备名称",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "gaugeCode",
+            "label": "台账编号（可选）",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "k": "range",
+            "label": "量程",
+            "width": 110,
+            "type": "text"
+          },
+          {
+            "k": "resolution",
+            "label": "能读到多小（分辨力）",
+            "width": 160,
+            "type": "text"
+          },
+          {
+            "k": "accuracy",
+            "label": "精度要求",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "qty",
+            "label": "要几台",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "needDate",
+            "label": "什么时候需要",
+            "width": 130,
+            "type": "date"
+          },
+          {
+            "k": "calibrationDue",
+            "label": "校准到期日（可选）",
+            "width": 150,
+            "type": "date"
+          },
+          {
+            "k": "owner",
+            "label": "谁负责",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "status",
+            "label": "目前状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "现有可用",
+              "需采购",
+              "需改造",
+              "需外委"
+            ]
+          },
+          {
+            "k": "alternate",
+            "label": "没有合适量具时的替代办法",
+            "width": 210,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "hint": "只填特殊特性或关键检验用到的量具。「能读到多小」应至少是公差宽度的 1/10；没有合适量具时，在最后一列写清替代办法。台账编号和校准到期日没有可不填。"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "plan",
+            "label": "采购 / 改造计划与预算",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "测量能力满足",
+              "存在缺口"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-13",
+    "name": "原型样件控制计划",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 2 输出（原型样件制造控制计划）",
+    "purpose": "原型阶段的控制计划可以简化，但必须存在：它规定样件用什么参数做、怎么做验证、结果记在哪里。原型不是「随便做几个试试」。",
+    "module": {
+      "key": "cp",
+      "arg": "PROTO",
+      "label": "打开控制计划工作台",
+      "path": "/tools/cp"
+    },
+    "sections": [
+      {
+        "key": "header",
+        "title": "1. 概况",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "cpNo",
+            "label": "控制计划编号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "sampleBatch",
+            "label": "样件批次 / 数量",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "buildDate",
+            "label": "制造日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "purpose",
+            "label": "样件用途",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "设计验证",
+              "顾客样件",
+              "试装",
+              "设计确认"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "controls",
+        "title": "2. 控制项",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "step",
+            "label": "工序",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "k": "char",
+            "label": "特性",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "control",
+            "label": "控制方法",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "sample",
+            "label": "样本",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "freq",
+            "label": "频次",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "record",
+            "label": "记录",
+            "width": 160,
+            "type": "text"
+          },
+          {
+            "k": "reaction",
+            "label": "反应计划",
+            "width": 180,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "hint": "原型阶段可以简化抽样，但不能省略记录与反应计划"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "diff",
+            "label": "与量产控制计划的差异",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "可用于原型制造",
+              "需修订"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-14",
+    "name": "分供方设计评审记录",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-2 节点 2「分供方设计评审」",
+    "purpose": "关键零部件由供应商设计时，组织必须评审其 DFMEA、样件控制计划、特殊特性等，不能把设计责任一交了之。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 评审信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "supplier",
+            "label": "供应商",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "part",
+            "label": "零件 / 系统",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "attendees",
+            "label": "参加人",
+            "type": "text",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "items",
+        "title": "2. 评审项",
+        "type": "table",
+        "rows": 5,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评审项",
+            "width": 240,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 120,
+            "type": "select",
+            "options": [
+              "可接受",
+              "需改进",
+              "不适用"
+            ]
+          },
+          {
+            "k": "issue",
+            "label": "问题描述",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "due",
+            "label": "期限",
+            "width": 110,
+            "type": "date"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "分供方 DFMEA"
+          },
+          {
+            "item": "原型样件制造控制计划"
+          },
+          {
+            "item": "新设备工装和设施"
+          },
+          {
+            "item": "产品和过程特殊特性"
+          },
+          {
+            "item": "量具和测试设备要求"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "逐项评审；「需改进」必须写措施与期限"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "供应商设计可接受",
+              "需改进",
+              "不可接受"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P2-15",
+    "name": "质量策划总结与批准（节点 2）",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-2 门径 2 设计可行性",
+    "purpose": "设计冻结前的正式门径记录：确认 DFMEA、DFM/DFA、设计验证、样件、规范、特殊特性、量具要求均可接受，经验教训已纳入。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 项目信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "product",
+            "label": "产品名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件编号 / 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "customer",
+            "label": "顾客",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plant",
+            "label": "制造工厂",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "key": "assess",
+        "title": "2. 设计可行性评估",
+        "type": "table",
+        "rows": 10,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评估项",
+            "width": 260,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "可接受",
+              "不可接受",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划 / 计划完成日期",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "DFMEA"
+          },
+          {
+            "item": "DFMA&S（可制造 / 可装配 / 可服务）"
+          },
+          {
+            "item": "设计验证"
+          },
+          {
+            "item": "原型样件制造与控制计划"
+          },
+          {
+            "item": "工程图 / 工程规范 / 材料规范"
+          },
+          {
+            "item": "图纸和规范的变更"
+          },
+          {
+            "item": "新设备工装和设施要求"
+          },
+          {
+            "item": "产品和过程特殊特性"
+          },
+          {
+            "item": "量具和测试设备要求"
+          },
+          {
+            "item": "分供方设计评审"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "「不可接受」必须有措施计划；「待定」必须填计划完成日期"
+      },
+      {
+        "key": "lessons",
+        "title": "3. 经验教训实施",
+        "type": "table",
+        "rows": 1,
+        "columns": [
+          {
+            "k": "item",
+            "label": "来源",
+            "width": 260,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "实施状态",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "完成",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "来自过去项目及前序阶段的经验教训"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "示例：上次项目在试生产阶段才发现量具分辨力不足；本次在 P2-12 提前核对，状态填「完成」。"
+      },
+      {
+        "key": "conclusion",
+        "title": "4. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "门径结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "批准进入阶段 3",
+              "有条件批准",
+              "不批准"
+            ]
+          },
+          {
+            "k": "conditions",
+            "label": "批准条件",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "项目经理",
+      "质量",
+      "设计",
+      "工艺",
+      "生产",
+      "批准"
+    ]
+  }
+]

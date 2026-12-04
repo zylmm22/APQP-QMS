@@ -1,0 +1,34 @@
+server:
+  address: 127.0.0.1
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:file:${APQP_DATA_FILE:${user.home}/AppData/Local/APQP-QMS/data/apqp};DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+  h2:
+    console:
+      enabled: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  file:
+    name: ${APQP_LOG_FILE:${user.home}/AppData/Local/APQP-QMS/logs/apqp-qms.log}
+
+apqp:
+  ai:
+    enabled: ${APQP_AI_ENABLED:false}
+  bootstrap:
+    demo-data: true
+  local:
+    shutdown-token: ${APQP_LOCAL_SHUTDOWN_TOKEN:}

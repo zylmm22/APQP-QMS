@@ -1,0 +1,1070 @@
+[
+  {
+    "code": "P5-01",
+    "name": "生产控制计划",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 4/5 输出（⚑ 第三版把生产 CP 放在阶段 4）",
+    "purpose": "量产阶段正式执行的控制计划。它与试生产 CP 是同一套数据的升版，不能各写一份。",
+    "module": {
+      "key": "cp",
+      "arg": "PRODUCTION",
+      "label": "打开控制计划工作台",
+      "path": "/tools/cp"
+    },
+    "sections": [
+      {
+        "key": "overview",
+        "title": "1. 计划概况",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "cpNo",
+            "label": "控制计划编号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "version",
+            "label": "版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "upgradeFrom",
+            "label": "升版来源（试生产 CP 版本）",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "effective",
+            "label": "生效日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "customerApproval",
+            "label": "顾客批准",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "需要并已获批准",
+              "需要，待批准",
+              "无要求"
+            ]
+          },
+          {
+            "k": "safeLaunch",
+            "label": "安全投产（Safe Launch）适用性",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "要求",
+              "不要求"
+            ],
+            "required": true
+          }
+        ]
+      },
+      {
+        "key": "changes",
+        "title": "2. 相对试生产 CP 的变更",
+        "type": "table",
+        "rows": 5,
+        "hint": "量产 CP 相比试生产 CP 的每一处变化都要能说清原因",
+        "columns": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "processChar",
+            "label": "过程特性",
+            "width": 160
+          },
+          {
+            "k": "change",
+            "label": "变更内容",
+            "width": 240
+          },
+          {
+            "k": "reason",
+            "label": "变更原因",
+            "width": 220
+          },
+          {
+            "k": "risk",
+            "label": "风险与验证",
+            "width": 220
+          },
+          {
+            "k": "approvedBy",
+            "label": "批准人",
+            "width": 100
+          }
+        ]
+      },
+      {
+        "key": "safeLaunchBlock",
+        "title": "3. 安全投产安排",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "entryCriteria",
+            "label": "进入准则",
+            "type": "textarea",
+            "span": 12,
+            "hint": "如首批 3 批加严检验、100% 关键特性检测、独立工位复核"
+          },
+          {
+            "k": "exitCriteria",
+            "label": "退出准则",
+            "type": "textarea",
+            "span": 12,
+            "hint": "如连续 N 批合格且过程能力达标才退出"
+          },
+          {
+            "k": "monitoring",
+            "label": "期间的额外监控",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "可发布执行",
+              "需修订"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-02",
+    "name": "反应计划",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 控制计划必备要素",
+    "purpose": "规定失控或不合格发生时谁做什么、多快做、什么时候能恢复生产。反应计划含糊是审核高频不符合项。",
+    "sections": [
+      {
+        "key": "plans",
+        "title": "1. 反应计划",
+        "type": "table",
+        "rows": 7,
+        "required": true,
+        "hint": "按控制计划反应计划的典型触发条件预置；填写立即措施、停线权限、通知与追溯要求",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "监控项目",
+            "width": 160,
+            "fixed": true
+          },
+          {
+            "k": "trigger",
+            "label": "失控判据",
+            "width": 200,
+            "fixed": true
+          },
+          {
+            "k": "immediate",
+            "label": "立即措施",
+            "width": 260
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 100
+          },
+          {
+            "k": "notify",
+            "label": "通知对象",
+            "width": 150
+          },
+          {
+            "k": "recovery",
+            "label": "恢复条件",
+            "width": 220
+          },
+          {
+            "k": "record",
+            "label": "记录",
+            "width": 140
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "item": "超出控制限",
+            "trigger": "超出 UCL / LCL"
+          },
+          {
+            "no": "2",
+            "item": "连续 7 点单侧或趋势",
+            "trigger": "连续 7 点位于中心线同侧或单调变化"
+          },
+          {
+            "no": "3",
+            "item": "能力不足",
+            "trigger": "Cpk / Ppk 低于目标值"
+          },
+          {
+            "no": "4",
+            "item": "设备 / 工装异常",
+            "trigger": "设备报警、工装磨损或停机"
+          },
+          {
+            "no": "5",
+            "item": "来料不合格",
+            "trigger": "来料检验不合格或供应商变更"
+          },
+          {
+            "no": "6",
+            "item": "顾客投诉 / 退货",
+            "trigger": "顾客投诉、退货或现场失效"
+          },
+          {
+            "no": "7",
+            "item": "安全件特性异常",
+            "trigger": "安全 / 法规特性偏离"
+          }
+        ]
+      },
+      {
+        "key": "authority",
+        "title": "2. 权限与升级",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "stopLine",
+            "label": "停线权限",
+            "type": "textarea",
+            "span": 12,
+            "hint": "谁有权停线、停线后谁批准恢复；操作者能否自主停线",
+            "required": true
+          },
+          {
+            "k": "escalation",
+            "label": "升级路径与时限",
+            "type": "textarea",
+            "span": 12,
+            "hint": "操作者 → 班组长 → 工艺 → 质量 → 厂长，各环节时限",
+            "required": true
+          },
+          {
+            "k": "traceability",
+            "label": "追溯与隔离要求",
+            "type": "textarea",
+            "span": 12,
+            "hint": "追溯到哪个批次、隔离区域、标识方式"
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-03",
+    "name": "持续改进计划",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 5 反馈、评定和纠正措施",
+    "purpose": "把 SPC 变差、MSA 不足、顾客抱怨转成有目标、有责任人、有效果验证的改进项目。",
+    "sections": [
+      {
+        "key": "projects",
+        "title": "1. 改进项目",
+        "type": "table",
+        "rows": 6,
+        "required": true,
+        "hint": "「现状基线」必须来自实测数据，不能凭印象；「效果验证」要写清用什么数据判定",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "item",
+            "label": "改进项目",
+            "width": 180
+          },
+          {
+            "k": "baseline",
+            "label": "现状 / 基线",
+            "width": 180
+          },
+          {
+            "k": "target",
+            "label": "目标",
+            "width": 150
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 260
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 100
+          },
+          {
+            "k": "planned",
+            "label": "计划完成",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "verify",
+            "label": "效果验证方式",
+            "width": 180
+          },
+          {
+            "k": "actual",
+            "label": "实际效果",
+            "width": 150
+          },
+          {
+            "k": "status",
+            "label": "改进进度",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "未开始",
+              "进行中",
+              "已完成",
+              "已放弃"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "sources",
+        "title": "2. 改进来源与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "sources",
+            "label": "改进机会来源",
+            "type": "textarea",
+            "span": 12,
+            "hint": "SPC 变差、MSA 不足、顾客抱怨、内部不良、审核发现、成本压力"
+          },
+          {
+            "k": "resources",
+            "label": "所需资源与支持",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "计划已批准执行",
+              "需补充"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-04",
+    "name": "年度复审记录",
+    "rev": "1.1",
+    "standard": "IATF 16949 §9.3 / AIAG APQP 第 3 版 · 阶段 5",
+    "purpose": "每年对控制计划、FMEA、PFD 等受控文件做一次复审，确认是否仍反映实际生产。文件与实际脱节是审核重点。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 复审信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "year",
+            "label": "复审年度",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "date",
+            "label": "复审日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "scope",
+            "label": "复审范围",
+            "type": "text",
+            "span": 12,
+            "hint": "控制计划 / PFMEA / PFD / 检验规范 / 作业指导书 / 体系文件"
+          },
+          {
+            "k": "attendees",
+            "label": "参加人",
+            "type": "text",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "items",
+        "title": "2. 复审项目",
+        "type": "table",
+        "rows": 9,
+        "required": true,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "doc",
+            "label": "复审对象",
+            "width": 180,
+            "fixed": true
+          },
+          {
+            "k": "content",
+            "label": "复审内容",
+            "width": 260,
+            "fixed": true
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "width": 120,
+            "type": "select",
+            "options": [
+              "有效，继续使用",
+              "需更新",
+              "需作废"
+            ]
+          },
+          {
+            "k": "issue",
+            "label": "发现的问题",
+            "width": 220
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 200
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90
+          },
+          {
+            "k": "due",
+            "label": "期限",
+            "width": 110,
+            "type": "date"
+          },
+          {
+            "k": "status",
+            "label": "关闭状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "开放",
+              "已关闭"
+            ]
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "doc": "顾客反馈与投诉",
+            "content": "年度投诉统计、重复问题、顾客评分"
+          },
+          {
+            "no": "2",
+            "doc": "过程能力",
+            "content": "关键特性 Cpk / Ppk 趋势与不合格率"
+          },
+          {
+            "no": "3",
+            "doc": "控制计划",
+            "content": "控制计划与现场实际执行的一致性"
+          },
+          {
+            "no": "4",
+            "doc": "PFMEA",
+            "content": "是否覆盖新失效模式，措施是否闭环"
+          },
+          {
+            "no": "5",
+            "doc": "MSA",
+            "content": "量具 GR&R、偏倚、校准状态"
+          },
+          {
+            "no": "6",
+            "doc": "设备与工装",
+            "content": "维护保养、备件、工装磨损"
+          },
+          {
+            "no": "7",
+            "doc": "人员与培训",
+            "content": "岗位资质、培训记录、操作一致性"
+          },
+          {
+            "no": "8",
+            "doc": "变更管理",
+            "content": "4M 变更记录与验证"
+          },
+          {
+            "no": "9",
+            "doc": "供应商绩效",
+            "content": "来料合格率、交付、变更通知"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "按年度复审维度预置；逐项判定文件有效性与需更新事项"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "updatedDocs",
+            "label": "更新发布的文件清单",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "复审完成，文件有效",
+              "存在需更新的文件"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-05",
+    "name": "客户投诉台账",
+    "rev": "1.1",
+    "standard": "IATF 16949 §10.2 / AIAG APQP 第 3 版 · 阶段 5",
+    "purpose": "记录顾客投诉的原因分析与纠正预防措施，作为经验教训（P5-04）与 FMEA 更新的输入。",
+    "sections": [
+      {
+        "key": "records",
+        "title": "1. 投诉记录",
+        "type": "table",
+        "rows": 6,
+        "required": true,
+        "hint": "「是否反馈到 FMEA/CP」必须勾选——顾客投诉没有回流到 PFMEA 是体系失效",
+        "columns": [
+          {
+            "k": "no",
+            "label": "投诉编号",
+            "width": 120
+          },
+          {
+            "k": "date",
+            "label": "接收日期",
+            "width": 110,
+            "type": "date"
+          },
+          {
+            "k": "customer",
+            "label": "顾客",
+            "width": 130
+          },
+          {
+            "k": "product",
+            "label": "产品 / 批次",
+            "width": 160
+          },
+          {
+            "k": "issue",
+            "label": "问题描述",
+            "width": 240
+          },
+          {
+            "k": "severity",
+            "label": "严重度",
+            "width": 90,
+            "type": "select",
+            "options": [
+              "致命",
+              "严重",
+              "一般",
+              "轻微"
+            ]
+          },
+          {
+            "k": "qty",
+            "label": "数量",
+            "width": 80
+          },
+          {
+            "k": "rootCause",
+            "label": "原因分析",
+            "width": 200
+          },
+          {
+            "k": "corrective",
+            "label": "纠正措施",
+            "width": 220
+          },
+          {
+            "k": "preventive",
+            "label": "预防措施",
+            "width": 220
+          },
+          {
+            "k": "replyDate",
+            "label": "回复日期",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "closeDate",
+            "label": "关闭日期",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "feedbackFmea",
+            "label": "已反馈至 FMEA/CP",
+            "width": 140,
+            "type": "select",
+            "options": [
+              "是",
+              "否",
+              "不适用"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "summary",
+        "title": "2. 年度统计与改进输入",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "statistics",
+            "label": "年度统计",
+            "type": "textarea",
+            "span": 12,
+            "hint": "投诉数量、主要失效模式分布、处理及时率、重复投诉率",
+            "required": true
+          },
+          {
+            "k": "topIssues",
+            "label": "Top 问题与改进方向",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "toLessons",
+            "label": "转入经验教训（P5-04）的条目",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-06",
+    "name": "经验教训",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 5 输出（有效应用经验教训）",
+    "purpose": "把本项目踩过的坑结构化沉淀：问题、根因、教训、已更新的文件、横向展开到哪里。只记录不展开，下一个项目会再踩一次。",
+    "sections": [
+      {
+        "key": "lessons",
+        "title": "1. 经验教训登记",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "编号",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "source",
+            "label": "来源",
+            "width": 140,
+            "type": "select",
+            "options": [
+              "设计与开发",
+              "试生产",
+              "量产",
+              "顾客投诉",
+              "内部 / 外部审核",
+              "供应商"
+            ]
+          },
+          {
+            "k": "issue",
+            "label": "问题",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "rootCause",
+            "label": "根因",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "lesson",
+            "label": "经验教训",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "updated",
+            "label": "已更新的文件（FMEA / CP / SOP）",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "readAcross",
+            "label": "横向展开（同类产品 / 其他产线）",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "status",
+            "label": "关闭状态",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "开放",
+              "已关闭"
+            ]
+          }
+        ],
+        "required": true,
+        "hint": "每条教训必须落到具体文件；未展开到同类产品的要说明原因"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "database",
+            "label": "经验教训库的维护与检索方式",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "已沉淀并展开",
+              "部分未展开"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P5-07",
+    "name": "质量策划总结与批准（节点 5）",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-5 门径 5 反馈、评估和纠正措施",
+    "purpose": "量产稳定后的正式门径记录：确认过程能力达标、生产控制计划获准结束安全投产、经验教训已纳入当前零件与家族 / 基础 FMEA。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 项目信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "product",
+            "label": "产品名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件编号 / 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "customer",
+            "label": "顾客",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plant",
+            "label": "制造工厂",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "key": "assess",
+        "title": "2. 评估项",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评估项",
+            "width": 280,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "可接受",
+              "不可接受",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划 / 计划完成日期",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "过程能力研究（Cpk - 特殊特性）"
+          },
+          {
+            "item": "过程能力研究（Cpk - 其它特性）"
+          },
+          {
+            "item": "生产控制计划批准（结束安全投产）"
+          },
+          {
+            "item": "经验教训纳入：当前零件的 FMEA / CP / 作业指导书"
+          },
+          {
+            "item": "经验教训纳入：家族 / 基础 FMEA 与控制计划"
+          },
+          {
+            "item": "横向展开（Read Across）体系已更新"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "「不可接受」必须有措施计划；「待定」必须填计划完成日期"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "门径结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "完成质量策划，转入量产管理",
+              "有条件关闭",
+              "未关闭"
+            ]
+          },
+          {
+            "k": "conditions",
+            "label": "关闭条件",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "项目经理",
+      "质量",
+      "设计",
+      "工艺",
+      "生产",
+      "批准"
+    ]
+  },
+  {
+    "code": "P5-08",
+    "name": "顾客满意度与交付绩效",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 5 输出（减少变差 / 提升顾客满意 / 改善交付与服务）",
+    "purpose": "用量化数据回答「顾客到底满不满意」：投诉、PPM、准时交付、退货与顾客评分，并从中提炼下一轮改进的方向。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 统计周期",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "period",
+            "label": "统计周期",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "type": "text",
+            "span": 6
+          }
+        ]
+      },
+      {
+        "key": "metrics",
+        "title": "2. 绩效指标",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "name",
+            "label": "指标",
+            "width": 220,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "target",
+            "label": "目标",
+            "width": 110,
+            "type": "text"
+          },
+          {
+            "k": "actual",
+            "label": "实际",
+            "width": 110,
+            "type": "text"
+          },
+          {
+            "k": "trend",
+            "label": "趋势",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "改善",
+              "持平",
+              "恶化"
+            ]
+          },
+          {
+            "k": "source",
+            "label": "数据来源",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "action",
+            "label": "差距措施",
+            "width": 220,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "name": "顾客满意度评分"
+          },
+          {
+            "name": "顾客投诉件数 / 投诉率"
+          },
+          {
+            "name": "交付准时率（OTD）"
+          },
+          {
+            "name": "顾客端 PPM"
+          },
+          {
+            "name": "退货 / 索赔金额"
+          },
+          {
+            "name": "顾客记分卡等级"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "指标已预置；趋势按与上一周期比较判断，恶化项必须写措施"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "improvement",
+            "label": "下一轮改进方向",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "顾客满意，维持",
+              "存在差距，需改进"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  }
+]

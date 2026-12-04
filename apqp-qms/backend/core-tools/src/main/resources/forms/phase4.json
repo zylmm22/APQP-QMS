@@ -1,0 +1,1853 @@
+[
+  {
+    "code": "P4-01",
+    "name": "试生产报告（有效生产运行）",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 4 输出；附录 B-4 第 7 项",
+    "purpose": "证明在正式工装、设备、人员与节拍下能稳定产出合格品。这是 PPAP 提交与投产放行的前提。",
+    "sections": [
+      {
+        "key": "run",
+        "title": "1. 运行信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "batch",
+            "label": "生产批次",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "qty",
+            "label": "生产数量",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "dateRange",
+            "label": "生产日期",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "duration",
+            "label": "连续运行时长",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "formalTooling",
+            "label": "是否使用正式工装 / 设备 / 节拍",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "是",
+              "否（见说明）"
+            ]
+          },
+          {
+            "k": "customerQty",
+            "label": "顾客规定的运行数量",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "condition",
+            "label": "生产条件（人 / 机 / 料 / 法 / 环）",
+            "type": "textarea",
+            "span": 12,
+            "hint": "操作者是否经培训、设备是否验收、来料是否正式供应商、环境是否达标"
+          }
+        ]
+      },
+      {
+        "key": "output",
+        "title": "2. 产出与不良",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "columns": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "stepName",
+            "label": "工序名称",
+            "width": 140
+          },
+          {
+            "k": "input",
+            "label": "投入",
+            "width": 80
+          },
+          {
+            "k": "output",
+            "label": "产出",
+            "width": 80
+          },
+          {
+            "k": "defect",
+            "label": "不良数",
+            "width": 80
+          },
+          {
+            "k": "yield",
+            "label": "合格率",
+            "width": 90
+          },
+          {
+            "k": "mode",
+            "label": "主要不良模式",
+            "width": 200
+          },
+          {
+            "k": "cause",
+            "label": "原因",
+            "width": 180
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 220
+          }
+        ],
+        "hint": "按工序给出投入、产出与不良；不良必须写失效模式与原因，不能只写数量"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 产能验证与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "actualRate",
+            "label": "实际生产速率 vs 报价产能",
+            "type": "textarea",
+            "span": 12,
+            "hint": "附录 B-4 要求确认满足顾客与内部生产计划",
+            "required": true
+          },
+          {
+            "k": "cpCoverage",
+            "label": "对控制计划检查项的覆盖",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "open",
+            "label": "投产前待解决事项",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "满足量产条件",
+              "有条件满足",
+              "不满足"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-02",
+    "name": "SPC 初始过程能力报告",
+    "rev": "1.1",
+    "standard": "AIAG SPC 第 2 版 · 阶段 4 输出；附录 B-4 第 1 项",
+    "purpose": "用试生产的连续数据证明过程稳定且能力足够。Ppk < 1.67 时 PPAP 通常不被接受。",
+    "module": {
+      "key": "spc",
+      "arg": "INITIAL",
+      "label": "打开 SPC 工作台",
+      "path": "/tools/spc"
+    },
+    "sections": [
+      {
+        "key": "study",
+        "title": "1. 研究概况",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "studyDate",
+            "label": "研究日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "batch",
+            "label": "数据来源批次",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "charCount",
+            "label": "覆盖特性数",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "samplePlan",
+            "label": "抽样方案",
+            "type": "text",
+            "span": 6,
+            "hint": "子组容量、子组数、抽样频次；初始研究通常要求 ≥ 25 组或 100 个数据点"
+          },
+          {
+            "k": "criteria",
+            "label": "判定准则",
+            "type": "textarea",
+            "span": 12,
+            "default": "特殊特性 Ppk ≥ 1.67；其它特性 Ppk ≥ 1.33。过程不稳定时不得据此判定能力。"
+          }
+        ]
+      },
+      {
+        "key": "results",
+        "title": "2. 能力结果",
+        "type": "table",
+        "rows": 5,
+        "required": true,
+        "columns": [
+          {
+            "k": "charNo",
+            "label": "特性编号",
+            "width": 120
+          },
+          {
+            "k": "charName",
+            "label": "特性名称",
+            "width": 150
+          },
+          {
+            "k": "subgroups",
+            "label": "子组数",
+            "width": 80
+          },
+          {
+            "k": "cp",
+            "label": "Cp",
+            "width": 80
+          },
+          {
+            "k": "cpk",
+            "label": "Cpk",
+            "width": 80
+          },
+          {
+            "k": "ppk",
+            "label": "Ppk",
+            "width": 80
+          },
+          {
+            "k": "violations",
+            "label": "判异点数",
+            "width": 90
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "达标",
+              "不达标",
+              "过程不稳定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 220
+          }
+        ],
+        "hint": "逐特性记录子组数、Cp/Cpk/Ppk 与判异点数；过程不稳定时不得判定能力达标"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "unstable",
+            "label": "过程稳定性的判断依据",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "improve",
+            "label": "能力不足时的改进措施",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "总体结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "能力满足，可用于 PPAP",
+              "需改进后重新研究"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-03",
+    "name": "MSA 报告",
+    "rev": "1.1",
+    "standard": "AIAG MSA 第 4 版 · 阶段 4 输出；附录 B-4 第 4 项",
+    "purpose": "证明测量系统具备足够分辨力与重复再现性，否则 SPC 数据本身不可信。",
+    "module": {
+      "key": "msa",
+      "arg": "GRR",
+      "label": "打开 MSA 工作台",
+      "path": "/tools/msa"
+    },
+    "sections": [
+      {
+        "key": "results",
+        "title": "1. 研究结果",
+        "type": "table",
+        "rows": 5,
+        "required": true,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "charName",
+            "label": "特性",
+            "width": 150
+          },
+          {
+            "k": "gaugeCode",
+            "label": "检具编号",
+            "width": 110
+          },
+          {
+            "k": "gaugeName",
+            "label": "量具名称",
+            "width": 150
+          },
+          {
+            "k": "type",
+            "label": "研究类型",
+            "width": 130
+          },
+          {
+            "k": "pctGrr",
+            "label": "%GRR",
+            "width": 90
+          },
+          {
+            "k": "pctTol",
+            "label": "%公差",
+            "width": 90
+          },
+          {
+            "k": "ndc",
+            "label": "ndc",
+            "width": 70
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "接受",
+              "条件接受",
+              "不接受"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 220
+          }
+        ],
+        "hint": "逐台量具记录 %EV / %AV / %GRR / ndc 与判定；超过 30% 必须写改进措施"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论与处置",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "conditional",
+            "label": "条件接受的书面批准",
+            "type": "textarea",
+            "span": 12,
+            "hint": "条件接受必须有批准人、适用期限与补偿措施（如加严抽样、双人复测）"
+          },
+          {
+            "k": "rejected",
+            "label": "不接受时的处置",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "总体结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "测量系统全部可接受",
+              "存在条件接受",
+              "存在不可接受"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-04",
+    "name": "尺寸检验报告",
+    "rev": "1.1",
+    "standard": "AIAG PPAP 第 4 版 · 尺寸结果；附录 B-4 第 3 项",
+    "purpose": "对图纸上的全部尺寸特性做全尺寸检验，证明产品符合设计记录。",
+    "sections": [
+      {
+        "key": "results",
+        "title": "1. 尺寸结果",
+        "type": "table",
+        "rows": 10,
+        "required": true,
+        "hint": "PPAP 要求覆盖图纸上所有标注尺寸，不能只挑关键尺寸",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "drawingNo",
+            "label": "图号",
+            "width": 120
+          },
+          {
+            "k": "charNo",
+            "label": "尺寸 / 特性编号",
+            "width": 140
+          },
+          {
+            "k": "spec",
+            "label": "规格 / 公差",
+            "width": 150
+          },
+          {
+            "k": "gauge",
+            "label": "量具",
+            "width": 130
+          },
+          {
+            "k": "sample",
+            "label": "样本数",
+            "width": 80
+          },
+          {
+            "k": "min",
+            "label": "最小值",
+            "width": 100
+          },
+          {
+            "k": "max",
+            "label": "最大值",
+            "width": 100
+          },
+          {
+            "k": "mean",
+            "label": "均值",
+            "width": 100
+          },
+          {
+            "k": "overTol",
+            "label": "超差数",
+            "width": 80
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 90,
+            "type": "select",
+            "options": [
+              "合格",
+              "不合格"
+            ]
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 140
+          }
+        ]
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "batch",
+            "label": "检验批次 / 零件标识",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "inspectDate",
+            "label": "检验日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "overTolHandling",
+            "label": "超差项的处理",
+            "type": "textarea",
+            "span": 12,
+            "hint": "返工 / 让步接收 / 偏差申请，需注明顾客批准编号"
+          },
+          {
+            "k": "verdict",
+            "label": "总体结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "全部合格",
+              "存在超差"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-05",
+    "name": "材料与性能试验报告",
+    "rev": "1.1",
+    "standard": "AIAG PPAP 第 4 版 · 材料/性能试验结果；附录 B-4 第 3 项",
+    "purpose": "证明所用材料与产品性能符合工程规范要求，是 PPAP 必交要素。",
+    "sections": [
+      {
+        "key": "tests",
+        "title": "1. 试验结果",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "试验项目",
+            "width": 160,
+            "fixed": true
+          },
+          {
+            "k": "material",
+            "label": "材料 / 零件",
+            "width": 150
+          },
+          {
+            "k": "standard",
+            "label": "适用标准",
+            "width": 150,
+            "fixed": true
+          },
+          {
+            "k": "condition",
+            "label": "试验条件",
+            "width": 170
+          },
+          {
+            "k": "requirement",
+            "label": "要求值",
+            "width": 150,
+            "fixed": true
+          },
+          {
+            "k": "actual",
+            "label": "实测值",
+            "width": 150
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 90,
+            "type": "select",
+            "options": [
+              "合格",
+              "不合格"
+            ]
+          },
+          {
+            "k": "reportNo",
+            "label": "报告编号",
+            "width": 130
+          },
+          {
+            "k": "lab",
+            "label": "试验机构",
+            "width": 150
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "item": "尺寸与外观",
+            "standard": "图纸 / 检验规范",
+            "requirement": "符合图纸与外观标准"
+          },
+          {
+            "no": "2",
+            "item": "材料成分",
+            "standard": "材料规范 / RoHS",
+            "requirement": "符合材料规范，禁用物质未超标"
+          },
+          {
+            "no": "3",
+            "item": "硬度",
+            "standard": "ISO 6507 / ASTM E18",
+            "requirement": "符合材料规范"
+          },
+          {
+            "no": "4",
+            "item": "拉伸强度",
+            "standard": "ISO 6892 / ASTM E8",
+            "requirement": "≥ 规定值"
+          },
+          {
+            "no": "5",
+            "item": "盐雾试验",
+            "standard": "ISO 9227",
+            "requirement": "无影响功能的腐蚀"
+          },
+          {
+            "no": "6",
+            "item": "镀层厚度",
+            "standard": "ISO 2178 / ASTM B568",
+            "requirement": "符合规定厚度"
+          },
+          {
+            "no": "7",
+            "item": "电气性能",
+            "standard": "产品规范",
+            "requirement": "符合产品规范"
+          },
+          {
+            "no": "8",
+            "item": "可焊性",
+            "standard": "IEC 60068-2-20",
+            "requirement": "焊料润湿良好"
+          }
+        ],
+        "hint": "按材料与性能试验类别预置；填写材料、条件、实测值与报告编号"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "labQualification",
+            "label": "试验室资质",
+            "type": "textarea",
+            "span": 12,
+            "hint": "PPAP 要求试验室具备 ISO/IEC 17025 认可或顾客书面认可"
+          },
+          {
+            "k": "failHandling",
+            "label": "不合格项的处理",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "总体结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "全部合格",
+              "存在不合格"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-06",
+    "name": "PPAP 提交清单",
+    "rev": "1.2",
+    "standard": "AIAG PPAP 第 4 版 · 18 项要素",
+    "purpose": "按提交等级核对 18 项要素的完成情况与证据，是 PPAP 提交前的自查表。",
+    "module": {
+      "key": "ppap",
+      "arg": "SUBMIT",
+      "label": "打开 PPAP 工作台",
+      "path": "/tools/ppap"
+    },
+    "sections": [
+      {
+        "key": "submission",
+        "title": "1. 提交信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "level",
+            "label": "提交等级",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "等级 1（仅 PSW）",
+              "等级 2（PSW + 样品 + 部分证据）",
+              "等级 3（PSW + 样品 + 完整证据）",
+              "等级 4（PSW + 顾客规定）",
+              "等级 5（现场审核）"
+            ]
+          },
+          {
+            "k": "reason",
+            "label": "提交原因",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "新零件首次提交",
+              "工程更改",
+              "工装变更",
+              "工装转移",
+              "材料变更",
+              "供应商变更",
+              "停产 12 个月后复产",
+              "年度确认"
+            ]
+          },
+          {
+            "k": "customerReq",
+            "label": "顾客特殊要求",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "elements",
+        "title": "2. 18 项要素核对",
+        "type": "table",
+        "rows": 18,
+        "required": true,
+        "columns": [
+          {
+            "k": "name",
+            "label": "要素名称",
+            "width": 200,
+            "fixed": true
+          },
+          {
+            "k": "required",
+            "label": "是否必交",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "必交",
+              "选交",
+              "不适用"
+            ]
+          },
+          {
+            "k": "status",
+            "label": "提交状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "未完成",
+              "进行中",
+              "已完成",
+              "不适用"
+            ]
+          },
+          {
+            "k": "evidence",
+            "label": "证据 / 文件编号",
+            "width": 240
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 180
+          }
+        ],
+        "defaultRows": [
+          {
+            "name": "设计记录"
+          },
+          {
+            "name": "工程更改文件"
+          },
+          {
+            "name": "顾客工程批准"
+          },
+          {
+            "name": "设计 FMEA"
+          },
+          {
+            "name": "过程流程图"
+          },
+          {
+            "name": "过程 FMEA"
+          },
+          {
+            "name": "控制计划"
+          },
+          {
+            "name": "测量系统分析研究"
+          },
+          {
+            "name": "尺寸结果"
+          },
+          {
+            "name": "材料/性能试验结果"
+          },
+          {
+            "name": "初始过程研究"
+          },
+          {
+            "name": "合格实验室文件"
+          },
+          {
+            "name": "外观批准报告 AAR"
+          },
+          {
+            "name": "样件"
+          },
+          {
+            "name": "标准样件"
+          },
+          {
+            "name": "检具"
+          },
+          {
+            "name": "顾客特殊要求"
+          },
+          {
+            "name": "零件提交保证书 PSW"
+          }
+        ],
+        "requireAllRows": true,
+        "hint": "18 项要素已预置，逐项判定是否必交与完成状态；判「不适用」必须在备注写明理由",
+        "lockRows": true
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "missing",
+            "label": "缺失项与措施",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "deviation",
+            "label": "已获批准的偏差",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "可提交",
+              "需补齐后提交",
+              "不具备提交条件"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-07",
+    "name": "PSW 零件提交保证书",
+    "rev": "1.1",
+    "standard": "AIAG PPAP 第 4 版 · Part Submission Warrant",
+    "purpose": "PSW 是供应商对「按提交的设计记录与规范生产、所有测量结果符合要求」的正式声明，必须由授权人签署。",
+    "sections": [
+      {
+        "key": "part",
+        "title": "1. 零件与顾客信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "partName",
+            "label": "零件名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "drawingNo",
+            "label": "图纸编号",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "ecLevel",
+            "label": "工程更改等级",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "ecDate",
+            "label": "工程更改日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "customer",
+            "label": "顾客名称",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "customerCode",
+            "label": "顾客代码",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plant",
+            "label": "制造厂名称",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plantAddress",
+            "label": "制造地址",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "weight",
+            "label": "零件重量（kg）",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "materialDeclaration",
+            "label": "材料成分声明",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "已提交 IMDS",
+              "已提交顾客指定系统",
+              "不适用"
+            ]
+          },
+          {
+            "k": "level",
+            "label": "提交等级",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "等级 1",
+              "等级 2",
+              "等级 3",
+              "等级 4",
+              "等级 5"
+            ]
+          },
+          {
+            "k": "reason",
+            "label": "提交原因",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "新零件首次提交",
+              "工程更改",
+              "工装变更",
+              "工装转移",
+              "材料变更",
+              "供应商变更",
+              "停产 12 个月后复产",
+              "年度确认"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "checklist",
+        "title": "2. 提交内容确认",
+        "type": "table",
+        "rows": 10,
+        "required": true,
+        "hint": "逐项确认是否随 PSW 提交；选「不适用」必须在说明列写明理由，「否」必须附措施计划",
+        "columns": [
+          {
+            "k": "item",
+            "label": "提交项",
+            "width": 220,
+            "fixed": true
+          },
+          {
+            "k": "included",
+            "label": "是否提交 / 满足",
+            "width": 140,
+            "type": "select",
+            "options": [
+              "是",
+              "否",
+              "不适用"
+            ]
+          },
+          {
+            "k": "refNo",
+            "label": "文件编号 / 说明",
+            "width": 260
+          }
+        ],
+        "defaultRows": [
+          {
+            "item": "设计记录与工程更改文件"
+          },
+          {
+            "item": "顾客工程批准"
+          },
+          {
+            "item": "DFMEA / DVP&R"
+          },
+          {
+            "item": "过程流程图 / PFMEA"
+          },
+          {
+            "item": "控制计划"
+          },
+          {
+            "item": "MSA 与初始过程能力研究"
+          },
+          {
+            "item": "尺寸结果与材料 / 性能试验报告"
+          },
+          {
+            "item": "AAR / 样件 / 标准样件 / 检具"
+          },
+          {
+            "item": "顾客特殊要求"
+          },
+          {
+            "item": "零件提交保证书（PSW）"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true
+      },
+      {
+        "key": "declaration",
+        "title": "3. 声明",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "statement",
+            "label": "声明内容",
+            "type": "textarea",
+            "span": 12,
+            "required": true,
+            "default": "兹声明：本提交的所有样品与本保证书所列文件，均按顾客认可的设计记录与规范生产；所有测量与试验结果符合要求；本零件在生产过程中未使用任何禁用物质，材料成分声明已按要求提交。"
+          },
+          {
+            "k": "exception",
+            "label": "例外与说明",
+            "type": "textarea",
+            "span": 12,
+            "hint": "任何与上述声明不符之处必须在此说明，并附顾客批准的偏差文件编号"
+          }
+        ]
+      },
+      {
+        "key": "approval",
+        "title": "4. 签署",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "preparedBy",
+            "label": "编制人 / 职务",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "preparedDate",
+            "label": "编制日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "approvedBy",
+            "label": "授权签署人 / 职务",
+            "type": "text",
+            "span": 6,
+            "required": true,
+            "hint": "PPAP 要求由质量负责人或经授权的管理者签署"
+          },
+          {
+            "k": "approvedDate",
+            "label": "签署日期",
+            "type": "date",
+            "span": 6
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "编制",
+      "审核",
+      "批准",
+      "顾客代表"
+    ]
+  },
+  {
+    "code": "P4-08",
+    "name": "AAR 外观批准报告",
+    "rev": "1.2",
+    "standard": "AIAG PPAP 第 4 版 · Appearance Approval Report",
+    "purpose": "零件有外观要求时必须单独提交 AAR，由顾客对外观特性做批准。",
+    "sections": [
+      {
+        "key": "part",
+        "title": "1. 零件信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "partName",
+            "label": "零件名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件号",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "drawingNo",
+            "label": "图纸编号",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "ecLevel",
+            "label": "工程更改等级",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "ecDate",
+            "label": "工程更改日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "standardSample",
+            "label": "标准样品编号",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "color",
+            "label": "颜色",
+            "type": "text",
+            "span": 4
+          },
+          {
+            "k": "gloss",
+            "label": "光泽",
+            "type": "text",
+            "span": 4
+          },
+          {
+            "k": "texture",
+            "label": "纹理",
+            "type": "text",
+            "span": 4
+          },
+          {
+            "k": "reason",
+            "label": "提交原因",
+            "type": "text",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "items",
+        "title": "2. 外观特性",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "columns": [
+          {
+            "k": "item",
+            "label": "外观项目",
+            "width": 180,
+            "fixed": true
+          },
+          {
+            "k": "requirement",
+            "label": "要求",
+            "width": 220,
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "实测 / 与标准样对比",
+            "width": 220
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "合格",
+              "不合格"
+            ]
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 180
+          }
+        ],
+        "defaultRows": [
+          {
+            "item": "颜色",
+            "requirement": "与批准的标准样件一致"
+          },
+          {
+            "item": "光泽",
+            "requirement": "与标准样件一致，光泽度在允差内"
+          },
+          {
+            "item": "纹理 / 粗糙度",
+            "requirement": "与标准样件一致"
+          },
+          {
+            "item": "划伤 / 碰伤",
+            "requirement": "无明显划伤、碰伤"
+          },
+          {
+            "item": "毛刺 / 飞边",
+            "requirement": "无影响装配与外观的毛刺"
+          },
+          {
+            "item": "污渍 / 异物",
+            "requirement": "表面清洁，无异物"
+          },
+          {
+            "item": "印刷 / 标识",
+            "requirement": "内容正确、清晰、位置正确"
+          },
+          {
+            "item": "装配间隙 / 段差",
+            "requirement": "符合图纸或标准样件"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "外观项目按 AAR 常见项预置；逐项与批准的标准样件对比后判定。示例：外观项目「标识」，要求「字符清晰、位置偏差 ≤ 1 mm」，与标准样对比「略浅」，判定「不合格」，备注「调整打标功率后复验」。"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "deviation",
+            "label": "偏差与说明",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "customerApproval",
+            "label": "顾客批准意见",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "外观合格",
+              "存在偏差待顾客批准"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "编制",
+      "审核",
+      "批准",
+      "顾客代表"
+    ]
+  },
+  {
+    "code": "P4-09",
+    "name": "包装评价与发运试验",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 4 输出；附录 B-4 节点 4「包装批准 / 发运试验」",
+    "purpose": "包装要在真实运输条件下验证，而不是只看图纸。包装不合格造成的损伤，在顾客端会直接表现为来料不良。",
+    "sections": [
+      {
+        "key": "evaluations",
+        "title": "1. 包装与发运评价",
+        "type": "table",
+        "rows": 7,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "评价项",
+            "width": 220,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "requirement",
+            "label": "要求",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "method",
+            "label": "试验 / 验证方法",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "合格",
+              "不合格"
+            ]
+          },
+          {
+            "k": "report",
+            "label": "报告编号",
+            "width": 130,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "no": "1",
+            "item": "包装批准（顾客要求时）"
+          },
+          {
+            "no": "2",
+            "item": "发运试验"
+          },
+          {
+            "no": "3",
+            "item": "跌落试验"
+          },
+          {
+            "no": "4",
+            "item": "振动试验"
+          },
+          {
+            "no": "5",
+            "item": "堆码 / 抗压"
+          },
+          {
+            "no": "6",
+            "item": "温湿度环境"
+          },
+          {
+            "no": "7",
+            "item": "标识完整性与可读性"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "顾客有包装批准要求时必须取得书面批准；发运试验按 ISTA 或顾客规定执行"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "deviation",
+            "label": "与包装规范的差异及处理",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "包装可放行",
+              "需改进后重新验证",
+              "不合格"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-10",
+    "name": "初始生产样件与标准样件",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 4 输出；附录 B-4 节点 4「初始生产样品」",
+    "purpose": "按尺寸 / 外观 / 实验室 / 性能四类记录初始生产样件的检验结果，并确定标准样件与边界样件的存放、标识与保存期限。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 样件信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "batch",
+            "label": "生产批次",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "date",
+            "label": "生产日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "qty",
+            "label": "样件数量",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "storage",
+            "label": "存放地点",
+            "type": "text",
+            "span": 6
+          }
+        ]
+      },
+      {
+        "key": "samples",
+        "title": "2. 样件类别与结果",
+        "type": "table",
+        "rows": 4,
+        "columns": [
+          {
+            "k": "category",
+            "label": "特性类别",
+            "width": 160,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "charCount",
+            "label": "特性数",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "sampleQty",
+            "label": "样本量",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "perSample",
+            "label": "每样本特性数",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "k": "verdict",
+            "label": "判定",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "可接受",
+              "待定",
+              "不可接受"
+            ]
+          },
+          {
+            "k": "report",
+            "label": "报告编号",
+            "width": 140,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "category": "尺寸"
+          },
+          {
+            "category": "外观"
+          },
+          {
+            "category": "实验室"
+          },
+          {
+            "category": "性能"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "四类样件必须逐类判定；「待定」必须附措施计划"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 标准样件管理",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "masterSample",
+            "label": "标准样件 / 边界样件的标识与保存期限",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "样件可接受",
+              "需重新取样",
+              "不合格"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-11",
+    "name": "过程监控与目视辅助",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 4 输出；附录 B-4 节点 4「过程监视说明书」",
+    "purpose": "把控制计划落到现场：每个工位看什么、多久看一次、记在哪张表、目视辅助（OK/NG 样件、图示）放在哪里。",
+    "sections": [
+      {
+        "key": "monitoring",
+        "title": "1. 过程监控与目视辅助",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "step",
+            "label": "工序 / 工位",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "k": "form",
+            "label": "过程表单",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "visual",
+            "label": "目视辅助（OK/NG 样件、图示）",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "frequency",
+            "label": "监控频次",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "verdict",
+            "label": "到位状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "已到位",
+              "待补充"
+            ]
+          }
+        ],
+        "required": true,
+        "hint": "每个关键工位至少有一份过程表单与一处目视辅助"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "gap",
+            "label": "缺失项与补充计划",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "监控到位",
+              "需补充"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P4-12",
+    "name": "质量策划总结与批准（节点 4）",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-4 门径 4 投产准备就绪",
+    "purpose": "量产放行前的正式门径记录：初始能力、生产控制计划、初始样件、MSA、过程监控、包装发运、有效生产运行、分供方就绪、PPAP 状态逐项确认。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 项目信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "product",
+            "label": "产品名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件编号 / 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "customer",
+            "label": "顾客",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plant",
+            "label": "制造工厂",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "key": "assess",
+        "title": "2. 投产准备就绪评估",
+        "type": "table",
+        "rows": 10,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评估项",
+            "width": 260,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "可接受",
+              "不可接受",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划 / 计划完成日期",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "初始过程能力研究（Ppk - 特殊特性）"
+          },
+          {
+            "item": "初始过程能力研究（Ppk - 其它特性）"
+          },
+          {
+            "item": "生产控制计划批准"
+          },
+          {
+            "item": "初始生产样品（尺寸 / 外观 / 实验室 / 性能）"
+          },
+          {
+            "item": "测量系统分析（特殊特性 / 其它特性）"
+          },
+          {
+            "item": "过程监控说明书与目视辅助"
+          },
+          {
+            "item": "包装批准与发运测试"
+          },
+          {
+            "item": "有效生产运行"
+          },
+          {
+            "item": "分供方准备就绪"
+          },
+          {
+            "item": "生产件批准（PPAP）"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "「不可接受」必须有措施计划；「待定」必须填计划完成日期"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "ppapStatus",
+            "label": "PPAP 顾客批准状态",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "批准",
+              "临时批准",
+              "拒绝",
+              "不要求"
+            ]
+          },
+          {
+            "k": "verdict",
+            "label": "门径结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "批准投产",
+              "有条件批准",
+              "不批准"
+            ]
+          },
+          {
+            "k": "conditions",
+            "label": "批准条件",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "项目经理",
+      "质量",
+      "设计",
+      "工艺",
+      "生产",
+      "批准"
+    ]
+  }
+]

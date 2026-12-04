@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "apqp-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "apqp-qms/frontend", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

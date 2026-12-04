@@ -1,0 +1,49 @@
+# Pilot-only deployment. Existing Flyway migrations insert demo business records.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - apqp-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:?Set DB_NAME in .env}
+      DB_USER: ${DB_USER:?Set DB_USER in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      APQP_ADMIN_USERNAME: ${APQP_ADMIN_USERNAME:-admin}
+      APQP_ADMIN_PASSWORD: ${APQP_ADMIN_PASSWORD:?Set APQP_ADMIN_PASSWORD in .env}
+      # AI 默认关闭；使用 Ollama 时，端点必须从 app 容器内可达。
+      APQP_AI_ENABLED: ${APQP_AI_ENABLED:-false}
+      APQP_AI_PROVIDER: ${APQP_AI_PROVIDER:-OPENAI_COMPATIBLE}
+      APQP_AI_API_KEY: ${APQP_AI_API_KEY:-}
+      APQP_AI_OLLAMA_API_KEY: ${APQP_AI_OLLAMA_API_KEY:-}
+      APQP_AI_BASE_URL: ${APQP_AI_BASE_URL:-https://api.deepseek.com}
+      APQP_AI_MODEL: ${APQP_AI_MODEL:-deepseek-flash}
+      APQP_AI_TIMEOUT: ${APQP_AI_TIMEOUT:-180}
+      APQP_AI_MAX_TOKENS: ${APQP_AI_MAX_TOKENS:-40000}
+      APQP_PILOT_ACK: ${APQP_PILOT_ACK:?Set APQP_PILOT_ACK=demo-data-pilot-only in .env}
+    ports:
+      - "127.0.0.1:${APQP_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  apqp-postgres-data:

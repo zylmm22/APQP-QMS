@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://apqp.com/process">
+
+    <!--
+      APQP 五阶段门径审批。
+      业务上的硬性卡点（必选交付物未批准不得通过）在 ApqpGateService 中强制；
+      这里承载审批路由与可视化，用于 bpmn-js 展示当前处于哪个阶段。
+    -->
+    <process id="apqpGate" name="APQP 五阶段门径" isExecutable="true">
+        <startEvent id="start" name="项目启动"/>
+        <sequenceFlow id="f0" sourceRef="start" targetRef="phase1"/>
+
+        <userTask id="phase1" name="阶段 1 门径评审" flowable:assignee="${reviewer}"/>
+        <sequenceFlow id="f1" sourceRef="phase1" targetRef="phase2"/>
+
+        <userTask id="phase2" name="阶段 2 门径评审" flowable:assignee="${reviewer}"/>
+        <sequenceFlow id="f2" sourceRef="phase2" targetRef="phase3"/>
+
+        <userTask id="phase3" name="阶段 3 门径评审" flowable:assignee="${reviewer}"/>
+        <sequenceFlow id="f3" sourceRef="phase3" targetRef="phase4"/>
+
+        <userTask id="phase4" name="阶段 4 门径评审" flowable:assignee="${reviewer}"/>
+        <sequenceFlow id="f4" sourceRef="phase4" targetRef="phase5"/>
+
+        <userTask id="phase5" name="阶段 5 门径评审" flowable:assignee="${reviewer}"/>
+        <sequenceFlow id="f5" sourceRef="phase5" targetRef="end"/>
+
+        <endEvent id="end" name="项目关闭"/>
+    </process>
+</definitions>

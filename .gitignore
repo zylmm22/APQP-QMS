@@ -1,0 +1,12 @@
+# ---- 本地工作区 / 工具产物 ----
+.migration/
+.planning/
+.claude/settings.local.json
+.vscode/
+*.log
+
+# ---- 本地数据库与工作表格（不入代码基线）----
+/apqp-qms/qms.db
+/apqp-qms/qms.db-shm
+/apqp-qms/qms.db-wal
+/apqp-qms/*.xlsx

@@ -1,0 +1,1876 @@
+[
+  {
+    "code": "P3-01",
+    "name": "过程流程图 PFD",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出",
+    "purpose": "本表单是 PFD 的签署记录。流程图在 PFD 工作台绘制，这里汇总工序构成与三件套一致性。",
+    "module": {
+      "key": "pfd",
+      "arg": "PROCESS",
+      "label": "打开 PFD 工作台",
+      "path": "/tools/pfd"
+    },
+    "sections": [
+      {
+        "key": "overview",
+        "title": "1. 流程图概况",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "flowNo",
+            "label": "流程图编号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "version",
+            "label": "版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "stepCount",
+            "label": "工序数",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "typeDistribution",
+            "label": "工序类型分布",
+            "type": "text",
+            "span": 6,
+            "hint": "加工 / 检验 / 搬运 / 暂存 各多少道"
+          },
+          {
+            "k": "coverage",
+            "label": "覆盖范围",
+            "type": "textarea",
+            "span": 12,
+            "hint": "从收货到发运的全过程，包含外部过程与服务（热处理、电镀、外协）"
+          }
+        ]
+      },
+      {
+        "key": "steps",
+        "title": "2. 关键工序",
+        "type": "table",
+        "rows": 8,
+        "columns": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "stepName",
+            "label": "工序名称",
+            "width": 140
+          },
+          {
+            "k": "type",
+            "label": "类型",
+            "width": 90,
+            "type": "select",
+            "options": [
+              "加工",
+              "检验",
+              "搬运",
+              "暂存"
+            ]
+          },
+          {
+            "k": "equipment",
+            "label": "关键设备",
+            "width": 150
+          },
+          {
+            "k": "keyChar",
+            "label": "关键特性",
+            "width": 160
+          },
+          {
+            "k": "controlMethod",
+            "label": "控制方法",
+            "width": 200
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 160
+          }
+        ],
+        "required": true,
+        "hint": "工序清单以 PFD 工作台为准；此处汇总关键工序并与 PFMEA / 控制计划核对"
+      },
+      {
+        "key": "consistency",
+        "title": "3. 三件套一致性确认",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "withFmea",
+            "label": "与 PFMEA 的工序范围是否一致",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "一致",
+              "存在差异（见说明）"
+            ]
+          },
+          {
+            "k": "withCp",
+            "label": "与控制计划的工序是否一致",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "一致",
+              "存在差异（见说明）"
+            ]
+          },
+          {
+            "k": "withLayout",
+            "label": "与平面布置图的物流是否一致",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "一致",
+              "存在差异（见说明）"
+            ]
+          },
+          {
+            "k": "diffNote",
+            "label": "差异说明与处理",
+            "type": "textarea",
+            "span": 12,
+            "hint": "PFD / PFMEA / CP 工序不一致是最常见的不符合项，必须写清差异原因与统一计划"
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "可用于 PFMEA 与 CP 开发",
+              "需修订"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-02",
+    "name": "PFMEA",
+    "rev": "1.1",
+    "standard": "AIAG-VDA FMEA 手册（2019）七步法 · 阶段 3 输出",
+    "purpose": "本表单是 PFMEA 的签署记录。分析在 FMEA 工作台完成，这里汇总范围、高风险项与对控制计划的输入。",
+    "module": {
+      "key": "fmea",
+      "arg": "PFMEA",
+      "label": "打开 PFMEA 工作台",
+      "path": "/tools/fmea"
+    },
+    "sections": [
+      {
+        "key": "scope",
+        "title": "1. 分析范围",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "subject",
+            "label": "分析对象",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "pfdRef",
+            "label": "依据的 PFD 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "dfmeaRef",
+            "label": "继承的 DFMEA 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "team",
+            "label": "PFMEA 团队",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "boundary",
+            "label": "边界（含 / 不含）",
+            "type": "textarea",
+            "span": 12,
+            "hint": "七步法第 1 步：过程项 / 过程步骤 / 过程工作要素（人机料法环）"
+          },
+          {
+            "k": "started",
+            "label": "启动日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "finished",
+            "label": "完成日期",
+            "type": "date",
+            "span": 6
+          }
+        ]
+      },
+      {
+        "key": "risk",
+        "title": "2. 高风险项与处置（AP = 高）",
+        "type": "table",
+        "rows": 6,
+        "hint": "AP=高的行必须有处置决定，否则系统拒绝发布",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "chain",
+            "label": "失效链（影响 → 模式 → 原因）",
+            "width": 300
+          },
+          {
+            "k": "s",
+            "label": "S",
+            "width": 60
+          },
+          {
+            "k": "o",
+            "label": "O",
+            "width": 60
+          },
+          {
+            "k": "d",
+            "label": "D",
+            "width": 60
+          },
+          {
+            "k": "ap",
+            "label": "AP",
+            "width": 70,
+            "type": "select",
+            "options": [
+              "高",
+              "中",
+              "低"
+            ]
+          },
+          {
+            "k": "decision",
+            "label": "处置决定",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "降低",
+              "接受",
+              "转移"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 240
+          },
+          {
+            "k": "status",
+            "label": "措施进度",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "未开始",
+              "进行中",
+              "已关闭"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "output",
+        "title": "3. 输出与结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "cpInput",
+            "label": "对控制计划的输入",
+            "type": "textarea",
+            "span": 12,
+            "hint": "哪些过程特性、控制方法、反应计划直接来自 PFMEA"
+          },
+          {
+            "k": "specialChars",
+            "label": "过程特殊特性",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "openRisk",
+            "label": "未关闭风险",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "可发布并用于 CP 开发",
+              "需局部再分析",
+              "需重新设计过程"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-03",
+    "name": "试生产控制计划",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出（⚑ 第三版将试生产 CP 前移至阶段 3）",
+    "purpose": "本表单是试生产控制计划的签署记录。控制计划本体在 CP 工作台维护，这里确认覆盖性与批准状态。",
+    "module": {
+      "key": "cp",
+      "arg": "PRE_LAUNCH",
+      "label": "打开控制计划工作台",
+      "path": "/tools/cp"
+    },
+    "sections": [
+      {
+        "key": "overview",
+        "title": "1. 计划概况",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "cpNo",
+            "label": "控制计划编号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "version",
+            "label": "版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "stepCovered",
+            "label": "覆盖工序数",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "charCovered",
+            "label": "覆盖特性数（含特殊特性）",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "pfdRef",
+            "label": "依据的 PFD 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "pfmeaRef",
+            "label": "依据的 PFMEA 版本",
+            "type": "text",
+            "span": 6
+          }
+        ]
+      },
+      {
+        "key": "keyControls",
+        "title": "2. 关键控制项",
+        "type": "table",
+        "rows": 6,
+        "hint": "关键控制项以控制计划工作台为准；此处汇总特殊特性与反应计划。示例：工序 30 激光调阻，过程特性「激光功率」，特殊特性 CC，控制方法「功率闭环 + 程序校验」，样本 5 pcs，每 2 h，反应「停机、隔离上批、复测首件」。",
+        "columns": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "processChar",
+            "label": "过程特性",
+            "width": 150
+          },
+          {
+            "k": "symbol",
+            "label": "特殊特性",
+            "width": 100
+          },
+          {
+            "k": "controlMethod",
+            "label": "控制方法",
+            "width": 220
+          },
+          {
+            "k": "sample",
+            "label": "样本容量",
+            "width": 90
+          },
+          {
+            "k": "frequency",
+            "label": "频次",
+            "width": 120
+          },
+          {
+            "k": "reaction",
+            "label": "反应计划",
+            "width": 220
+          }
+        ],
+        "required": true
+      },
+      {
+        "key": "approval",
+        "title": "3. 一致性与批准",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "withPfmea",
+            "label": "与 PFMEA 的一致性确认",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "一致",
+              "存在差异（见说明）"
+            ]
+          },
+          {
+            "k": "withPfd",
+            "label": "与 PFD 的工序一致性",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "一致",
+              "存在差异（见说明）"
+            ]
+          },
+          {
+            "k": "customerApproval",
+            "label": "顾客批准要求",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "需要并已获批准",
+              "需要，待批准",
+              "无要求"
+            ]
+          },
+          {
+            "k": "approvalDate",
+            "label": "批准日期",
+            "type": "date",
+            "span": 6
+          },
+          {
+            "k": "diffNote",
+            "label": "差异说明",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "可用于试生产",
+              "需修订"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-04",
+    "name": "工序-特性矩阵",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 2 版 · 阶段 3（第三版已删除该目录项，保留作为过程追溯工具）",
+    "purpose": "把每个产品特性对应到保证它的过程特性与工序，是「改一处、知道影响谁」的依据。",
+    "sections": [
+      {
+        "key": "matrix",
+        "title": "1. 工序-特性对应",
+        "type": "table",
+        "rows": 10,
+        "required": true,
+        "hint": "每个 CC/SC 至少一行；关联强度「强」表示该工序是主要保证手段",
+        "columns": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "width": 80
+          },
+          {
+            "k": "stepName",
+            "label": "工序名称",
+            "width": 140
+          },
+          {
+            "k": "productChar",
+            "label": "产品特性编号",
+            "width": 130
+          },
+          {
+            "k": "productCharName",
+            "label": "产品特性名称",
+            "width": 150
+          },
+          {
+            "k": "processChar",
+            "label": "过程特性编号",
+            "width": 130
+          },
+          {
+            "k": "processCharName",
+            "label": "过程特性名称",
+            "width": 150
+          },
+          {
+            "k": "strength",
+            "label": "关联强度",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "强",
+              "中",
+              "弱"
+            ]
+          },
+          {
+            "k": "controlMethod",
+            "label": "控制方法",
+            "width": 200
+          },
+          {
+            "k": "symbol",
+            "label": "特殊特性",
+            "width": 100
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 150
+          }
+        ]
+      },
+      {
+        "key": "coverage",
+        "title": "2. 覆盖性分析",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "uncovered",
+            "label": "没有工序覆盖的特性",
+            "type": "textarea",
+            "span": 12,
+            "hint": "若存在，说明是设计保证还是漏项——漏项必须补工序或补控制"
+          },
+          {
+            "k": "multiStep",
+            "label": "多工序共同保证的特性",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "覆盖完整",
+              "存在缺口"
+            ],
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-05",
+    "name": "作业指导书 SOP",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出",
+    "purpose": "把控制计划的要求落成操作者能直接执行的动作与参数，是所有过程控制的最终载体。",
+    "sections": [
+      {
+        "key": "header",
+        "title": "1. 工序信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "stepNo",
+            "label": "工序号",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "stepName",
+            "label": "工序名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "equipment",
+            "label": "设备",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "fixture",
+            "label": "工装 / 夹具",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "material",
+            "label": "材料",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "environment",
+            "label": "环境要求",
+            "type": "text",
+            "span": 6,
+            "hint": "温度、湿度、洁净度、静电防护"
+          },
+          {
+            "k": "version",
+            "label": "版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "effective",
+            "label": "生效日期",
+            "type": "date",
+            "span": 6
+          }
+        ]
+      },
+      {
+        "key": "steps",
+        "title": "2. 作业步骤",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "hint": "关键参数要写具体数值与公差，不能只写「注意温度」",
+        "columns": [
+          {
+            "k": "no",
+            "label": "步骤",
+            "width": 70
+          },
+          {
+            "k": "content",
+            "label": "操作内容",
+            "width": 300
+          },
+          {
+            "k": "params",
+            "label": "关键参数 / 工艺要求",
+            "width": 220
+          },
+          {
+            "k": "caution",
+            "label": "注意事项",
+            "width": 220
+          },
+          {
+            "k": "figure",
+            "label": "图示编号",
+            "width": 100
+          }
+        ]
+      },
+      {
+        "key": "safety",
+        "title": "3. 安全与异常",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "safety",
+            "label": "安全注意事项",
+            "type": "textarea",
+            "span": 12,
+            "required": true
+          },
+          {
+            "k": "abnormal",
+            "label": "异常处置",
+            "type": "textarea",
+            "span": 12,
+            "hint": "设备报警、参数超差、来料异常时操作者做什么、找谁、是否停线"
+          },
+          {
+            "k": "firstPiece",
+            "label": "首件与自检要求",
+            "type": "textarea",
+            "span": 12,
+            "required": true
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-06",
+    "name": "检验规范",
+    "rev": "1.2",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出",
+    "purpose": "规定检验项目、方法、抽样与判定，是控制计划中检验类控制的执行细则。",
+    "sections": [
+      {
+        "key": "items",
+        "title": "1. 检验项目",
+        "type": "table",
+        "rows": 6,
+        "required": true,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "item",
+            "label": "检验项目",
+            "width": 150,
+            "fixed": true
+          },
+          {
+            "k": "charNo",
+            "label": "特性编号",
+            "width": 120
+          },
+          {
+            "k": "spec",
+            "label": "规格 / 公差",
+            "width": 150
+          },
+          {
+            "k": "method",
+            "label": "检验方法",
+            "width": 140
+          },
+          {
+            "k": "gauge",
+            "label": "量具 / 设备",
+            "width": 150
+          },
+          {
+            "k": "sample",
+            "label": "样本容量",
+            "width": 90
+          },
+          {
+            "k": "frequency",
+            "label": "频次",
+            "width": 110
+          },
+          {
+            "k": "criteria",
+            "label": "判定准则",
+            "width": 170
+          },
+          {
+            "k": "record",
+            "label": "记录要求",
+            "width": 140
+          },
+          {
+            "k": "reaction",
+            "label": "不合格处置",
+            "width": 200
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "item": "外观检查"
+          },
+          {
+            "no": "2",
+            "item": "外形与安装尺寸"
+          },
+          {
+            "no": "3",
+            "item": "关键特性 / 特殊特性"
+          },
+          {
+            "no": "4",
+            "item": "材料与镀层"
+          },
+          {
+            "no": "5",
+            "item": "性能抽检"
+          },
+          {
+            "no": "6",
+            "item": "包装与标识"
+          }
+        ],
+        "hint": "检验项目按标准类别预置；补充规格、量具、样本、频次与判定准则。示例：「阻值精度」规格 10.0–15.0 kΩ，量具「数显电桥」，样本 5 pcs，每 2 h，判定「全部在规格内」。"
+      },
+      {
+        "key": "control",
+        "title": "2. 检验管理",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "statusMark",
+            "label": "检验状态标识",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "retention",
+            "label": "记录保存期限",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "approval",
+            "label": "检验员资质要求",
+            "type": "text",
+            "span": 6
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-07",
+    "name": "包装与标识规范",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出",
+    "purpose": "规定包装层级、标识内容与防护要求，保证产品在运输与储存中不变质、可追溯。",
+    "sections": [
+      {
+        "key": "packing",
+        "title": "1. 包装层级",
+        "type": "table",
+        "rows": 4,
+        "required": true,
+        "columns": [
+          {
+            "k": "level",
+            "label": "层级",
+            "width": 110,
+            "fixed": true
+          },
+          {
+            "k": "material",
+            "label": "包装材料",
+            "width": 170
+          },
+          {
+            "k": "qty",
+            "label": "数量 / 箱",
+            "width": 100
+          },
+          {
+            "k": "label",
+            "label": "标识内容",
+            "width": 220
+          },
+          {
+            "k": "protection",
+            "label": "防护要求",
+            "width": 200
+          },
+          {
+            "k": "stack",
+            "label": "堆码 / 承重",
+            "width": 120
+          }
+        ],
+        "defaultRows": [
+          {
+            "level": "内包装"
+          },
+          {
+            "level": "中包装"
+          },
+          {
+            "level": "外包装"
+          },
+          {
+            "level": "标签与标识"
+          }
+        ],
+        "hint": "按包装层级预置；填写材料、数量、标签、防护与堆码要求"
+      },
+      {
+        "key": "identify",
+        "title": "2. 标识与追溯",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "labelContent",
+            "label": "标签内容与格式",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "traceRule",
+            "label": "追溯码规则",
+            "type": "textarea",
+            "span": 12,
+            "hint": "批次号编码规则、能追溯到哪一层（原料批次 / 设备 / 班次 / 操作者）"
+          },
+          {
+            "k": "transport",
+            "label": "运输与储存要求",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "validation",
+            "label": "包装试验验证",
+            "type": "textarea",
+            "span": 12,
+            "hint": "跌落、振动、堆码试验的标准与结果"
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-08",
+    "name": "设备工装清单",
+    "rev": "1.3",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出",
+    "purpose": "确认满足产能与精度要求所需的设备、工装、检具，及其到位与验收状态。",
+    "sections": [
+      {
+        "key": "equipment",
+        "title": "1. 设备与工装",
+        "type": "table",
+        "rows": 8,
+        "required": true,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60
+          },
+          {
+            "k": "name",
+            "label": "设备 / 工装名称",
+            "width": 180
+          },
+          {
+            "k": "code",
+            "label": "设备编号（可选）",
+            "width": 140
+          },
+          {
+            "k": "model",
+            "label": "型号 / 规格",
+            "width": 150
+          },
+          {
+            "k": "capability",
+            "label": "要满足什么能力",
+            "width": 200
+          },
+          {
+            "k": "qty",
+            "label": "要几台",
+            "width": 80
+          },
+          {
+            "k": "supplier",
+            "label": "供应商",
+            "width": 140
+          },
+          {
+            "k": "arrival",
+            "label": "什么时候到位",
+            "width": 130,
+            "type": "date"
+          },
+          {
+            "k": "calibrationDue",
+            "label": "校准 / 验收到期日（可选）",
+            "width": 170,
+            "type": "date"
+          },
+          {
+            "k": "acceptance",
+            "label": "怎么验收",
+            "width": 180
+          },
+          {
+            "k": "status",
+            "label": "目前状态",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "未到位",
+              "已到位待验收",
+              "已验收",
+              "改造中"
+            ]
+          },
+          {
+            "k": "alternate",
+            "label": "替代设备（没有填空）",
+            "width": 190
+          }
+        ],
+        "hint": "只列影响产能或精度的关键设备和工装。「要满足什么能力」写具体精度或节拍，例如「切槽深度 ±2 μm、每小时 300 件」；没有备选设备时，在最后一列写清风险。"
+      },
+      {
+        "key": "note",
+        "title": "2. 说明",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "capacityFit",
+            "label": "与产能规划的匹配情况",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "risk",
+            "label": "到位风险与替代方案",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-09",
+    "name": "MSA 计划",
+    "rev": "1.2",
+    "standard": "AIAG MSA 第 4 版 · 阶段 3 输出",
+    "purpose": "识别需要做测量系统分析的检具与特性，排定研究与判定计划。",
+    "sections": [
+      {
+        "key": "plan",
+        "title": "1. MSA 计划",
+        "type": "table",
+        "rows": 5,
+        "required": true,
+        "hint": "按 MSA 手册的计量 / 计数型研究类型预置；逐台量具填写编号、量程、分辨力与计划",
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "fixed": true
+          },
+          {
+            "k": "charNo",
+            "label": "特性编号 / 名称",
+            "width": 170
+          },
+          {
+            "k": "gaugeCode",
+            "label": "检具编号",
+            "width": 110
+          },
+          {
+            "k": "gaugeName",
+            "label": "检具名称",
+            "width": 150
+          },
+          {
+            "k": "range",
+            "label": "量程",
+            "width": 110
+          },
+          {
+            "k": "resolution",
+            "label": "分辨力",
+            "width": 100
+          },
+          {
+            "k": "type",
+            "label": "研究类型",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "GR&R 均值极差法",
+              "GR&R 方差分析法",
+              "偏倚",
+              "线性",
+              "稳定性",
+              "计数型 Kappa"
+            ],
+            "fixed": true
+          },
+          {
+            "k": "sample",
+            "label": "样本方案",
+            "width": 150
+          },
+          {
+            "k": "planned",
+            "label": "计划日期",
+            "width": 120,
+            "type": "date"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90
+          },
+          {
+            "k": "status",
+            "label": "研究进度",
+            "width": 100,
+            "type": "select",
+            "options": [
+              "未开始",
+              "进行中",
+              "已完成"
+            ]
+          }
+        ],
+        "defaultRows": [
+          {
+            "no": "1",
+            "type": "计量型 GR&R"
+          },
+          {
+            "no": "2",
+            "type": "偏倚"
+          },
+          {
+            "no": "3",
+            "type": "线性"
+          },
+          {
+            "no": "4",
+            "type": "稳定性"
+          },
+          {
+            "no": "5",
+            "type": "计数型一致性（Kappa）"
+          }
+        ]
+      },
+      {
+        "key": "criteria",
+        "title": "2. 判定准则与覆盖",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "criteria",
+            "label": "判定准则",
+            "type": "textarea",
+            "span": 12,
+            "default": "%GRR < 10% 接受；10%–30% 条件接受（需书面批准）；> 30% 不接受。ndc 应 ≥ 5。",
+            "hint": "同时按 %GRR 与 %公差两条口径判定",
+            "required": true
+          },
+          {
+            "k": "coverage",
+            "label": "覆盖性说明",
+            "type": "textarea",
+            "span": 12,
+            "hint": "哪些检具不适用 MSA 及理由（如破坏性检测、单件唯一性）"
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-10",
+    "name": "平面布置图",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出（平面布置图）",
+    "purpose": "平面布置决定物流路径、在制品数量与污染隔离。布置图与 PFD 的工序顺序必须一致，否则现场会自发形成「抄近路」的物流。",
+    "sections": [
+      {
+        "key": "areas",
+        "title": "1. 区域与流向",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "no",
+            "label": "序号",
+            "width": 60,
+            "type": "text"
+          },
+          {
+            "k": "area",
+            "label": "区域 / 工位",
+            "width": 160,
+            "type": "text"
+          },
+          {
+            "k": "function",
+            "label": "功能",
+            "width": 160,
+            "type": "text"
+          },
+          {
+            "k": "size",
+            "label": "面积（㎡）",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "equipment",
+            "label": "主要设备",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "k": "flow",
+            "label": "物流方向",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "environment",
+            "label": "环境要求",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "k": "note",
+            "label": "备注",
+            "width": 160,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "hint": "按工序顺序列区域；注明洁净、防静电、温湿度等特殊环境要求"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "logistics",
+            "label": "物流与人员流线",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "consistency",
+            "label": "与 PFD 工序顺序的一致性确认",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "布置可用",
+              "需调整",
+              "受场地限制需特殊方案"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-11",
+    "name": "产品 / 过程质量体系评审",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出（产品 / 过程质量体系评审）",
+    "purpose": "对照 IATF 16949 与顾客特殊要求，确认支撑本项目量产的质量体系要素（控制计划、校准、不合格品、追溯、培训、变更）是否到位，识别需要补强的部分。",
+    "sections": [
+      {
+        "key": "elements",
+        "title": "1. 体系要素评审",
+        "type": "table",
+        "rows": 9,
+        "columns": [
+          {
+            "k": "item",
+            "label": "体系要素",
+            "width": 230,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "current",
+            "label": "现状",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "width": 120,
+            "type": "select",
+            "options": [
+              "可接受",
+              "需要改进",
+              "不适用"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "改进措施",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "due",
+            "label": "改进完成日期",
+            "width": 120,
+            "type": "date"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "控制计划与现场执行一致性"
+          },
+          {
+            "item": "测量设备校准与 MSA"
+          },
+          {
+            "item": "不合格品控制与隔离"
+          },
+          {
+            "item": "标识与追溯（批次 / 序列号）"
+          },
+          {
+            "item": "人员资质与培训"
+          },
+          {
+            "item": "变更管理（4M）"
+          },
+          {
+            "item": "供应商管理"
+          },
+          {
+            "item": "文件与记录控制"
+          },
+          {
+            "item": "持续改进机制"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "按 IATF 16949 与顾客特殊要求逐项评审；需要改进的写措施与完成日期"
+      },
+      {
+        "key": "conclusion",
+        "title": "2. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "gaps",
+            "label": "主要差距与整改计划",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "体系满足要求",
+              "需改进后满足",
+              "不满足"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-12",
+    "name": "初始过程能力研究计划",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 阶段 3 输出；PPAP 要素 11",
+    "purpose": "在试生产前先约定：哪些特性做能力研究、抽多少组、判据是什么。研究方案事后补写，数据就失去了可信度。",
+    "sections": [
+      {
+        "key": "plan",
+        "title": "1. 研究计划",
+        "type": "table",
+        "rows": 6,
+        "columns": [
+          {
+            "k": "charNo",
+            "label": "特性编号",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "k": "charName",
+            "label": "特性名称",
+            "width": 170,
+            "type": "text"
+          },
+          {
+            "k": "kind",
+            "label": "类型",
+            "width": 110,
+            "type": "select",
+            "options": [
+              "特殊特性",
+              "其它特性"
+            ]
+          },
+          {
+            "k": "subgroup",
+            "label": "子组容量",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "groups",
+            "label": "子组数",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "frequency",
+            "label": "抽样频次",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "k": "target",
+            "label": "目标 Ppk",
+            "width": 100,
+            "type": "text"
+          },
+          {
+            "k": "method",
+            "label": "分析方法",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "Xbar-R",
+              "Xbar-S",
+              "单值-移动极差"
+            ]
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "planned",
+            "label": "计划日期",
+            "width": 110,
+            "type": "date"
+          }
+        ],
+        "required": true,
+        "hint": "初始研究通常要求 ≥ 25 组或 100 个数据点；特殊特性 Ppk ≥ 1.67。示例：「阻值精度」子组容量 5、子组数 25、每 2 h，目标 Ppk 1.67，方法 Xbar-R。"
+      },
+      {
+        "key": "criteria",
+        "title": "2. 判定准则",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "criteria",
+            "label": "判定准则",
+            "type": "textarea",
+            "span": 12,
+            "required": true,
+            "defaultValue": "特殊特性 Ppk ≥ 1.67；其它特性 Ppk ≥ 1.33。过程不稳定（存在判异点）时不得判定能力。"
+          },
+          {
+            "k": "reaction",
+            "label": "能力不足时的处理",
+            "type": "textarea",
+            "span": 12
+          },
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "计划可执行",
+              "需修订"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-13",
+    "name": "分供方过程评审记录",
+    "rev": "1.0",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-3 节点 3「分供方过程评审」",
+    "purpose": "关键外协工序的 PFMEA、控制计划、MSA 与能力计划必须由组织评审确认，否则顾客的 Ppk 要求无法在整条供应链上成立。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 评审信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "supplier",
+            "label": "供应商",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "process",
+            "label": "过程 / 工序",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "attendees",
+            "label": "参加人",
+            "type": "text",
+            "span": 12
+          }
+        ]
+      },
+      {
+        "key": "items",
+        "title": "2. 评审项",
+        "type": "table",
+        "rows": 4,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评审项",
+            "width": 240,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 120,
+            "type": "select",
+            "options": [
+              "可接受",
+              "需改进",
+              "不适用"
+            ]
+          },
+          {
+            "k": "issue",
+            "label": "问题描述",
+            "width": 220,
+            "type": "text"
+          },
+          {
+            "k": "action",
+            "label": "措施",
+            "width": 200,
+            "type": "text"
+          },
+          {
+            "k": "owner",
+            "label": "责任人",
+            "width": 90,
+            "type": "text"
+          },
+          {
+            "k": "due",
+            "label": "期限",
+            "width": 110,
+            "type": "date"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "PFMEA"
+          },
+          {
+            "item": "试生产控制计划"
+          },
+          {
+            "item": "MSA 计划"
+          },
+          {
+            "item": "Ppk - 特殊特性计划"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "逐项评审；「需改进」必须写措施与期限"
+      },
+      {
+        "key": "conclusion",
+        "title": "3. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "结论",
+            "type": "select",
+            "span": 6,
+            "options": [
+              "供应商过程可接受",
+              "需改进",
+              "不可接受"
+            ]
+          }
+        ]
+      }
+    ],
+    "sign": true
+  },
+  {
+    "code": "P3-14",
+    "name": "质量策划总结与批准（节点 3）",
+    "rev": "1.1",
+    "standard": "AIAG APQP 第 3 版 · 附录 B-3 门径 3 过程可行性",
+    "purpose": "过程设计完成后的正式门径记录：确认质量体系、PFD、平面布置、PFMEA、试生产控制计划、作业指导书、MSA 与能力计划均可接受。",
+    "sections": [
+      {
+        "key": "info",
+        "title": "1. 项目信息",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "product",
+            "label": "产品名称",
+            "type": "text",
+            "span": 6,
+            "required": true
+          },
+          {
+            "k": "partNo",
+            "label": "零件编号 / 版本",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "customer",
+            "label": "顾客",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "plant",
+            "label": "制造工厂",
+            "type": "text",
+            "span": 6
+          },
+          {
+            "k": "date",
+            "label": "评审日期",
+            "type": "date",
+            "span": 6,
+            "required": true
+          }
+        ]
+      },
+      {
+        "key": "assess",
+        "title": "2. 过程可行性评估",
+        "type": "table",
+        "rows": 9,
+        "columns": [
+          {
+            "k": "item",
+            "label": "评估项",
+            "width": 260,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "结果",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "可接受",
+              "不可接受",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划 / 计划完成日期",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "产品 / 过程质量体系评审"
+          },
+          {
+            "item": "过程流程图"
+          },
+          {
+            "item": "平面布局图"
+          },
+          {
+            "item": "PFMEA"
+          },
+          {
+            "item": "试生产控制计划批准"
+          },
+          {
+            "item": "过程说明书（作业指导书）"
+          },
+          {
+            "item": "测量系统分析计划"
+          },
+          {
+            "item": "初始过程能力研究计划"
+          },
+          {
+            "item": "分供方过程评审"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "「不可接受」必须有措施计划；「待定」必须填计划完成日期"
+      },
+      {
+        "key": "lessons",
+        "title": "3. 经验教训实施",
+        "type": "table",
+        "rows": 1,
+        "columns": [
+          {
+            "k": "item",
+            "label": "来源",
+            "width": 260,
+            "type": "text",
+            "fixed": true
+          },
+          {
+            "k": "result",
+            "label": "实施状态",
+            "width": 130,
+            "type": "select",
+            "options": [
+              "完成",
+              "待定"
+            ]
+          },
+          {
+            "k": "action",
+            "label": "措施计划",
+            "width": 300,
+            "type": "text"
+          }
+        ],
+        "required": true,
+        "defaultRows": [
+          {
+            "item": "来自过去项目及前序阶段的经验教训"
+          }
+        ],
+        "requireAllRows": true,
+        "lockRows": true,
+        "hint": "示例：上次项目在试生产阶段才发现量具分辨力不足；本次在 P3-09 提前安排 MSA，状态填「完成」。"
+      },
+      {
+        "key": "conclusion",
+        "title": "4. 结论",
+        "type": "fields",
+        "fields": [
+          {
+            "k": "verdict",
+            "label": "门径结论",
+            "type": "select",
+            "span": 6,
+            "required": true,
+            "options": [
+              "批准进入阶段 4",
+              "有条件批准",
+              "不批准"
+            ]
+          },
+          {
+            "k": "conditions",
+            "label": "批准条件",
+            "type": "textarea",
+            "span": 12
+          }
+        ]
+      }
+    ],
+    "sign": true,
+    "signRoles": [
+      "项目经理",
+      "质量",
+      "设计",
+      "工艺",
+      "生产",
+      "批准"
+    ]
+  }
+]
