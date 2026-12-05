@@ -1813,11 +1813,13 @@ function exportCharacteristics() {
 </script>
 
 <template>
-  <div class="fmea-workbench print-landscape">
-    <div class="workbench-head">
-      <div class="workbench-title">
-        <div class="eyebrow">FMEA 工作台</div>
-        <h1>{{ header?.title || `${type} 产品与过程风险分析` }}</h1>
+  <div class="page fmea-workbench print-landscape">
+    <div class="page-head">
+      <div class="page-head-main">
+        <h1 class="page-title">{{ header?.title || `${type} 产品与过程风险分析` }}</h1>
+        <p class="page-desc">
+          按结构、功能、失效与风险逐层分析；切换视图查看分析树、关系链、报告与特性清单。
+        </p>
       </div>
       <div class="page-actions">
         <span class="compact-stats">
@@ -1839,9 +1841,11 @@ function exportCharacteristics() {
       </div>
     </div>
 
-    <nav class="workspace-nav">
-      <button v-for="item in WORKSPACE_MODES" :key="item.key" class="mode-button"
-              :class="{ active: mode === item.key }" @click="mode = item.key">
+    <nav class="workspace-nav" aria-label="FMEA 视图">
+      <button v-for="item in WORKSPACE_MODES" :key="item.key" type="button" class="mode-button"
+              :class="{ active: mode === item.key }"
+              :aria-current="mode === item.key ? 'page' : undefined"
+              @click="mode = item.key">
         <span>{{ item.label }}</span>
       </button>
     </nav>
@@ -3184,115 +3188,84 @@ function exportCharacteristics() {
   white-space: nowrap;
 }
 
+/* 页面内边距、宽度上限与页头由 .page / AppLayout 统一提供，
+ * 这里只保留工作台自身的溢出处理，避免与全局骨架叠加。 */
 .fmea-workbench {
   width: 100%;
-  min-height: calc(100vh - 48px);
   overflow-x: hidden;
-  padding: 10px 14px 20px;
-  background: #f7f9fc;
-}
-
-.workbench-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.workbench-title {
-  min-width: 0;
-
-  .eyebrow {
-    margin-bottom: 0;
-    color: var(--apqp-primary);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  h1 {
-    margin: 0;
-    overflow: hidden;
-    color: var(--apqp-text);
-    font-size: 17px;
-    font-weight: 650;
-    line-height: 1.35;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-}
-
-.page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
 }
 
 .compact-stats {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 3px 8px;
-  border: 1px solid var(--apqp-border);
-  border-radius: 14px;
-  color: var(--apqp-text-muted);
-  background: #fff;
-  font-size: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-tertiary);
+  background: var(--color-bg-surface);
+  font-size: var(--font-size-2xs);
 
   b {
     margin-right: 2px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 
-    &.high { color: #dc2626; }
-    &.medium { color: #d97706; }
-    &.low { color: #16a34a; }
+    &.high { color: var(--color-status-danger); }
+    &.medium { color: var(--color-status-warning); }
+    &.low { color: var(--color-status-success); }
   }
 }
 
+/* 视图切换：与全局 .toolbar 同一节奏的无卡片页签，不再自成一块白底面板 */
 .workspace-nav {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: var(--space-1);
   overflow-x: auto;
-  margin: 0 0 8px;
-  padding: 0 4px;
-  border: 1px solid var(--apqp-border);
-  border-radius: var(--apqp-radius);
-  background: #fff;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
 }
 
 .mode-button {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  margin-bottom: -1px;
+  padding: 7px 12px;
   border: 0;
   border-bottom: 2px solid transparent;
-  color: var(--apqp-text-secondary);
+  color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 
   span {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--font-size-sm);
+    font-weight: 500;
   }
 
   &:hover {
-    color: var(--apqp-primary);
-    background: var(--apqp-primary-soft);
+    color: var(--color-action-primary);
   }
 
   &.active {
-    border-bottom-color: var(--apqp-primary);
-    color: var(--apqp-primary);
-    background: var(--apqp-primary-soft);
+    border-bottom-color: var(--color-action-primary);
+    color: var(--color-action-primary);
+
+    span {
+      font-weight: 600;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
   }
 }
 
@@ -4181,14 +4154,9 @@ function exportCharacteristics() {
 }
 
 @media (max-width: 760px) {
-  .fmea-workbench {
-    padding: 10px;
-  }
-
   .focus-inline small,
   .compact-stats {
     display: none;
   }
-
 }
 </style>

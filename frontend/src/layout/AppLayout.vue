@@ -387,7 +387,13 @@ onBeforeUnmount(() => {
             </el-empty>
           </div>
         </div>
-        <router-view v-else :key="`${userStore.profile?.id ?? ''}:${route.meta.requiresProject ? projectStore.currentId : ''}`" />
+        <router-view v-else v-slot="{ Component }">
+          <!-- 旧页立即卸载，新页 180ms 淡入 + 4px 上移；不做离场动画，避免 out-in 的空白帧 -->
+          <transition name="page-enter" mode="out-in">
+            <component :is="Component"
+                       :key="`${userStore.profile?.id ?? ''}:${route.meta.requiresProject ? projectStore.currentId : ''}`" />
+          </transition>
+        </router-view>
       </el-main>
     </el-container>
 

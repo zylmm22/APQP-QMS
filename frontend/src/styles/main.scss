@@ -1,6 +1,7 @@
 @use './tokens/primitive';
 @use './tokens/semantic';
 @use './element-plus';
+@use './motion';
 
 /* ============================================================================
  * APQP QMS 全局样式入口
@@ -365,15 +366,7 @@ body {
   font-size: var(--font-size-sm);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+/* prefers-reduced-motion 的统一降级规则在 styles/motion.scss 维护 */
 
 /* -------------------------------------------------------------- 打印 */
 

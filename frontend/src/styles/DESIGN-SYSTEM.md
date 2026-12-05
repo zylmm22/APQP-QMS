@@ -44,6 +44,7 @@ main.ts
        ├─ @use tokens/primitive
        ├─ @use tokens/semantic
        ├─ @use element-plus
+       ├─ @use motion
        └─ 页面骨架 / 工具类 / 打印规则
 ```
 
@@ -211,6 +212,51 @@ Element Plus 关键映射（详见 `element-plus.scss`）：
 | `--el-menu-bg-color` | `--color-bg-sidebar` |
 
 > 页面级只允许通过语义令牌和 scoped 样式微调，不要重新定义 `--el-color-primary` 等全局变量。
+
+### 5.1 全局动效层（`motion.scss`）
+
+动效是状态变化的旁白，不参与信息表达。所有全局交互动画集中在 `styles/motion.scss`，页面不再自写时长与缓动。
+
+| 场景 | 实现 | 参数 |
+|---|---|---|
+| 页面路由切换 | `page-enter`（Vue `<transition mode="out-in">`） | 只做进入：180ms 淡入 / 上移 4px；旧页立即卸载 |
+| 登录 ↔ 布局 | `route-fade` | 只做进入淡入，不位移应用骨架 |
+| 实体按钮 Hover | `.el-button` 全局规则 | 抬升 1px + `--shadow-sm`，120ms |
+| 可交互卡片 Hover | `.card.is-interactive` / `[data-hover-lift]` | 抬升 2px + `--shadow-md` + 边框加深，180ms |
+| 对话框 | Element Plus `dialog-fade` 覆盖 | 遮罩 180ms 淡入、120ms 淡出；弹窗 12px 落位 |
+| 抽屉 | Element Plus `el-drawer-fade` 覆盖 | 位移 180ms 减速进入、120ms 加速离开 |
+| 加载遮罩 | `.el-loading-mask` | 延迟 240ms 显示，120ms 淡入 |
+
+路由切换的接线位置：`App.vue`（顶层）与 `AppLayout.vue` 的内容区 router-view。
+
+```vue
+<router-view v-slot="{ Component }">
+  <transition name="page-enter" mode="out-in">
+    <component :is="Component" />
+  </transition>
+</router-view>
+```
+
+页面切换**只做进入、不做离场**。`mode="out-in"` 会先等旧页离场再挂载新页；如果离场也有 120ms 动画，快速切换模块时中间会出现明显的空白帧，看起来就是“页面闪一下”。旧页立即卸载、新页直接从页面底色淡入，视觉上更接近内容刷新。
+
+`v-loading` 的遮罩统一延迟 240ms 再出现：240ms 内完成的请求完全不显示转圈；更慢的请求仍有反馈。这样切换模块时不会出现“转圈刚出现就消失”的闪烁。延迟期间遮罩仍会拦截点击，避免重复提交。
+
+卡片默认是静态容器：**只有显式声明可交互的卡片才做 Hover 抬升**，避免鼠标经过表格卡片时整块浮动。可点击卡片同时提供键盘等价与焦点描边：
+
+```vue
+<div class="card is-interactive" role="button" tabindex="0" @click="open"
+     @keydown.enter="open" @keydown.space.prevent="open">
+  ...
+</div>
+```
+
+规则：
+
+- 进入用 `--ease-decelerate`，离开用 `--ease-accelerate`；位移不超过 12px，不做全页缩放与无限循环动画。
+- 表格行内按钮、按钮组、输入框组合按钮不做抬升，保持密集布局的接缝稳定。
+- 弹窗与抽屉必须可 `Esc` 关闭；动画不得延迟焦点管理。
+- `prefers-reduced-motion: reduce` 下所有过渡即时完成，位移/缩放归零，只保留颜色与边框等静态差异。
+- 新增动效优先复用 `--duration-*`、`--ease-*`、`--motion-*` 令牌，不在页面里写 `0.3s`、`cubic-bezier(...)` 或 `translateY(-3px)`。
 
 ---
 
