@@ -230,6 +230,11 @@
   --control-height-lg: var(--p-control-height-lg);
   --table-row-height: var(--p-table-row-height);
 
+  /* 应用骨架尺寸：布局组件只引用这两个，改版式时不必再改 .vue */
+  --sidebar-width: var(--p-sidebar-width);
+  --sidebar-width-collapsed: var(--p-sidebar-width-collapsed);
+  --header-height: var(--p-header-height);
+
   /* ========================================================================
    * 兼容层：旧 --apqp-* 令牌
    * 仅用于承接现有页面；新代码请使用上面的 --color-* / --font-* / --space-*。

@@ -159,14 +159,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 行高锁 36px：Element Plus 默认靠 padding 撑高，13px 字只有 ~30px 行，
+ * 这里把上下 padding 归零、用 height 当最小值，单行正好 36px；
+ * 换行或多行内容仍会自然撑高，不会被裁切。 */
 .el-table th.el-table__cell,
 .el-table td.el-table__cell {
-  padding: 6px 0;
+  height: var(--table-row-height);
+  padding: 0;
+  vertical-align: middle;
 }
 
 .el-table .cell {
   padding: 0 var(--space-4);
-  line-height: var(--line-height-snug);
+  line-height: 20px;
 }
 
 .el-table th.el-table__cell {

@@ -46,8 +46,10 @@ body {
 
 /* --------------------------------------------------------- 页面骨架 */
 
+/* 内容区内边距由 AppLayout 的 .main 统一提供（16 / 20 / 24），
+ * 页面只负责宽度上限，避免两层 padding 叠加。 */
 .page {
-  padding: var(--space-6) var(--space-7) var(--space-8);
+  padding: 0;
   max-width: 1600px;
   margin: 0 auto;
 }

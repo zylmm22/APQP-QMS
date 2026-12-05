@@ -22,6 +22,36 @@ const router = useRouter()
 
 const missingSet = computed(() => new Set(props.missing ?? []))
 
+/* -------------------------------- 输入法（IME）保护 --------------------------------
+ * 中文输入法用回车确认候选词时，键盘事件会冒泡到外层，被「回车提交表单」的
+ * 监听器当成提交动作。这里在捕获阶段拦下组词期间的回车：
+ *  - keydown/keyup 同时处理（有的组件监听 keyup.enter）；
+ *  - keyCode 229 是组词期间浏览器给的占位码；
+ *  - compositionend 后 80ms 内的回车也算同一次按键（keyup 常在组词结束后才到）。
+ * 只阻止冒泡、不阻止默认行为，输入法自身的候选词上屏不受影响。
+ */
+let composing = false
+let compositionEndedAt = 0
+
+function onCompositionStart() {
+  composing = true
+}
+
+function onCompositionEnd() {
+  composing = false
+  compositionEndedAt = Date.now()
+}
+
+function guardCompositionEnter(event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.keyCode !== 229) {
+    return
+  }
+  if (composing || event.isComposing || event.keyCode === 229
+    || Date.now() - compositionEndedAt < 80) {
+    event.stopPropagation()
+  }
+}
+
 const signRoles = computed(() =>
   props.schema.signRoles?.length ? props.schema.signRoles : ['编制', '审核', '批准'],
 )
@@ -160,7 +190,11 @@ function openModule() {
 </script>
 
 <template>
-  <div class="form-paper">
+  <div class="form-paper"
+       @compositionstart="onCompositionStart"
+       @compositionend="onCompositionEnd"
+       @keydown.capture="guardCompositionEnter"
+       @keyup.capture="guardCompositionEnter">
     <!-- 抬头 -->
     <header class="paper-head">
       <div class="company">企业名称：______________________</div>
@@ -191,7 +225,7 @@ function openModule() {
       <p v-if="section.hint" class="section-hint">{{ section.hint }}</p>
 
       <!-- 字段区 -->
-      <el-row v-if="section.type === 'fields'" :gutter="16">
+      <el-row v-if="section.type === 'fields'" :gutter="20">
         <el-col v-for="field in section.fields" :key="field.k" :span="field.span || 12">
           <div class="field" :class="{ 'is-missing': fieldMissing(field.label) }">
             <label class="field-label">
@@ -212,6 +246,7 @@ function openModule() {
                       :placeholder="field.placeholder || `请填写${field.label}`" />
 
             <el-input v-else v-model="model.fields[field.k]" :disabled="readonly"
+                      :class="{ 'is-number': field.type === 'number' }"
                       :inputmode="field.type === 'number' ? 'decimal' : undefined"
                       :placeholder="field.placeholder || `请填写${field.label}`" />
 
@@ -238,17 +273,18 @@ function openModule() {
                 :class="{ 'row-empty': section.requireAllRows && !rowTouched(section, row, index) }">
               <td v-if="showIndex(section)" class="idx">{{ index + 1 }}</td>
               <td v-for="column in section.columns" :key="column.k"
-                  :class="{ 'cell-fixed': column.fixed && isPresetRow(section, index) }">
+                  :class="{ 'cell-fixed': column.fixed && isPresetRow(section, index),
+                            'is-number': column.type === 'number' }">
                 <span v-if="column.fixed && isPresetRow(section, index)" class="fixed-text">
                   {{ row[column.k] }}
                 </span>
-                <el-select v-else-if="column.type === 'select'" v-model="row[column.k]" size="small"
+                <el-select v-else-if="column.type === 'select'" v-model="row[column.k]"
                            :disabled="readonly" clearable filterable placeholder="">
                   <el-option v-for="option in column.options" :key="option" :label="option" :value="option" />
                 </el-select>
-                <el-date-picker v-else-if="column.type === 'date'" v-model="row[column.k]" size="small"
+                <el-date-picker v-else-if="column.type === 'date'" v-model="row[column.k]"
                                 type="date" value-format="YYYY-MM-DD" :disabled="readonly" placeholder="" />
-                <el-input v-else v-model="row[column.k]" size="small" :disabled="readonly"
+                <el-input v-else v-model="row[column.k]" :disabled="readonly"
                           :inputmode="column.type === 'number' ? 'decimal' : undefined"
                           :placeholder="column.hint || ''" />
               </td>
@@ -284,9 +320,9 @@ function openModule() {
             <td v-for="(_role, index) in signRoles" :key="`i${index}`">
               <div class="sign-cell">
                 <el-input v-model="model.sign[`role${index}`]" :disabled="readonly"
-                          size="small" placeholder="签字" />
+                          placeholder="签字" />
                 <el-date-picker v-model="model.sign[`date${index}`]" :disabled="readonly"
-                                size="small" type="date" value-format="YYYY-MM-DD" placeholder="日期" />
+                                type="date" value-format="YYYY-MM-DD" placeholder="日期" />
               </div>
             </td>
           </tr>
@@ -303,119 +339,140 @@ function openModule() {
 
 <style scoped lang="scss">
 .form-paper {
-  background: #fff;
-  border: 1px solid #dcdfe6;
-  border-radius: 6px;
-  padding: 22px 28px 16px;
-  color: #303133;
-  font-size: 13px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-8) var(--space-9) var(--space-6);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
   /* el-row 的 gutter 用负外边距实现，会溢出 8px；裁掉而不是让整页横向滚动 */
   overflow-x: clip;
 }
 
+/* 表单里的控件统一 13px，和标签、正文同一档；控件高度仍是 32px */
+.form-paper :deep(.el-input__inner),
+.form-paper :deep(.el-select__selected-item) {
+  font-size: var(--font-size-sm);
+}
+
 .paper-head {
-  border-bottom: 2px solid #303133;
-  padding-bottom: 10px;
-  margin-bottom: 16px;
+  border-bottom: 2px solid var(--color-text-primary);
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-6);
 }
 
 .company {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
   letter-spacing: 1px;
 }
 
 .paper-title {
-  margin: 6px 0 4px;
-  font-size: 20px;
-  font-weight: 700;
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
   text-align: center;
   letter-spacing: 2px;
+  line-height: var(--line-height-tight);
 }
 
 .meta {
   display: flex;
   justify-content: center;
-  gap: 22px;
-  font-size: 12px;
-  color: #606266;
+  gap: var(--space-7);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
   flex-wrap: wrap;
 }
 
 .purpose {
-  margin-top: 8px;
-  padding: 8px 10px;
-  background: #f5f7fa;
-  border-left: 3px solid #2563eb;
-  font-size: 12px;
-  line-height: 1.7;
-  color: #4b5563;
+  margin-top: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-bg-subtle);
+  border-left: 3px solid var(--color-action-primary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+  color: var(--color-text-secondary);
 }
 
 .module-link {
-  margin-top: 8px;
+  margin-top: var(--space-4);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
+  flex-wrap: wrap;
 }
 
+/* 分区间留白 24px，字段行之间的 12px 由 .field 负责 */
 .paper-section {
-  margin-bottom: 18px;
+  margin-bottom: var(--space-8);
 }
 
 .section-title {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0 0 6px;
-  padding-left: 8px;
-  border-left: 3px solid #303133;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--color-text-primary);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
+  line-height: var(--line-height-snug);
 
   &.is-missing {
-    border-left-color: #dc2626;
-    color: #dc2626;
+    border-left-color: var(--color-status-danger);
+    color: var(--color-status-danger);
   }
 }
 
 .miss-tip {
-  font-size: 11px;
-  font-weight: 400;
-  color: #dc2626;
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-status-danger);
 }
 
 .section-hint {
-  margin: 0 0 8px;
-  font-size: 12px;
-  color: #909399;
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  line-height: var(--line-height-normal);
 }
 
+/* 字段纵向间距 12px，标签 13px / 500，控件 32px（Element Plus 默认档） */
 .field {
-  margin-bottom: 10px;
+  margin-bottom: var(--space-5);
+  min-width: 0;
 
   &.is-missing .field-label {
-    color: #dc2626;
+    color: var(--color-status-danger);
   }
 }
 
 .field-label {
   display: block;
-  font-size: 12px;
-  color: #606266;
-  margin-bottom: 4px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-1);
+  line-height: var(--line-height-snug);
 }
 
 .req {
-  color: #dc2626;
+  color: var(--color-status-danger);
   margin-right: 2px;
 }
 
 .field-hint {
-  font-size: 11px;
-  color: #a8abb2;
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-placeholder);
   margin-top: 2px;
-  line-height: 1.5;
+  line-height: var(--line-height-normal);
+}
+
+/* 数值字段：等宽数字，右对齐后小数点成列 */
+.is-number :deep(.el-input__inner) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* 表格：模拟纸质表单的实线网格 */
@@ -426,20 +483,21 @@ function openModule() {
 .form-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
 
   th,
   td {
-    border: 1px solid #dcdfe6;
-    padding: 2px 4px;
+    border: 1px solid var(--color-border);
+    padding: 2px var(--space-2);
     vertical-align: middle;
   }
 
   th {
-    background: #f5f7fa;
-    font-weight: 600;
-    color: #606266;
-    padding: 6px 4px;
+    background: var(--color-bg-subtle);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-secondary);
+    padding: var(--space-3) var(--space-2);
     white-space: nowrap;
   }
 
@@ -447,23 +505,24 @@ function openModule() {
   td :deep(.el-select__wrapper) {
     box-shadow: none;
     background: transparent;
-    padding: 0 6px;
+    padding: 0 var(--space-3);
   }
 
   td :deep(.el-input__wrapper.is-focus),
   td :deep(.el-select__wrapper.is-focused) {
-    box-shadow: inset 0 0 0 1px #2563eb;
+    box-shadow: inset 0 0 0 1px var(--color-border-focus);
   }
 
   tbody tr:hover td {
-    background: #fafcff;
+    background: var(--color-bg-subtle);
   }
 }
 
 .idx {
   width: 38px;
   text-align: center;
-  color: #909399;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .ops {
@@ -474,28 +533,29 @@ function openModule() {
 .table-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
 }
 
 .table-note {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 /* 预置清单里尚未判定的行，淡淡标出，提醒逐条处理 */
 .row-empty td {
-  background: #fffbf0;
+  background: var(--color-status-warning-soft);
 }
 
 .cell-fixed {
-  background: #fafafa;
+  background: var(--color-bg-subtle);
 }
 
 .fixed-text {
   display: block;
-  padding: 3px 6px;
-  line-height: 1.5;
-  color: #303133;
+  padding: var(--space-1) var(--space-3);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-primary);
 }
 
 /* 签署栏 */
@@ -505,33 +565,36 @@ function openModule() {
   border-collapse: collapse;
 
   td {
-    border: 1px solid #dcdfe6;
-    padding: 6px 8px;
+    border: 1px solid var(--color-border);
+    padding: var(--space-3) var(--space-4);
     text-align: center;
     vertical-align: middle;
   }
 }
 
 .sign-role {
-  background: #f5f7fa;
-  font-weight: 600;
-  color: #606266;
-  padding: 6px;
+  background: var(--color-bg-subtle);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  padding: var(--space-3);
 }
 
 .sign-cell {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .paper-foot {
   display: flex;
   justify-content: space-between;
-  border-top: 1px dashed #dcdfe6;
-  padding-top: 8px;
-  margin-top: 4px;
-  font-size: 11px;
-  color: #a8abb2;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  border-top: 1px dashed var(--color-border);
+  padding-top: var(--space-4);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-placeholder);
+  font-variant-numeric: tabular-nums;
 }
 </style>

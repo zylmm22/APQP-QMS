@@ -187,8 +187,8 @@ font-family: 'Cascadia Mono', 'SFMono-Regular', 'Segoe UI Mono', Consolas,
 | 项目 | 规范 |
 |---|---|
 | 控件高度 | 默认 32px，小 28px，大 36px |
-| 表格行高 | 36px；表头同高 |
-| 页面内边距 | 16px 20px 24px |
+| 表格行高 | 36px；表头同高（`.el-table__cell` 用 `height: var(--table-row-height)` + 上下 padding 归零实现，多行内容仍会自然撑高） |
+| 页面内边距 | 16px 20px 24px，由 `AppLayout` 的 `.main` 统一提供；`.page` 只负责 `max-width`，不再叠加 padding |
 | 间距刻度 | 2 / 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 40 |
 | 圆角 | 2 / 4 / 6 / 8 / 12 / 999；EP 基础 4px，卡片 6px，弹窗 8px |
 | 阴影 | `0 1px 2px` / `0 1px 3px` / `0 4px 12px` / `0 12px 32px`，统一 `rgba(15,23,42,.06–.14)` |
@@ -348,6 +348,25 @@ export const wecoColor = (rule: number) => cssVar(`--color-weco-${rule}`)
 - 表单标签 13px / 500；控件高度 32px；表单项间距 12px。
 - 错误信息紧贴字段下方，不要只在页面顶部汇总。
 - 只读/锁定字段要明确标识原因，不要仅置灰。
+
+### 7.5.1 输入法与回车
+
+中文输入法用回车确认候选词时，这个回车会冒泡到外层，被「回车提交」监听器误判为提交。表单容器必须做组词保护：
+
+```ts
+let composing = false
+let compositionEndedAt = 0
+
+function guardEnter(event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.keyCode !== 229) return
+  if (composing || event.isComposing || event.keyCode === 229
+    || Date.now() - compositionEndedAt < 80) {
+    event.stopPropagation()
+  }
+}
+```
+
+模板上同时绑定 `@compositionstart` / `@compositionend`，以及**捕获阶段**的 `@keydown.capture` 和 `@keyup.capture`——有的组件监听 `keyup.enter`，只拦 keydown 不够。只阻止冒泡、不阻止默认行为，候选词上屏不受影响。`FormRenderer.vue` 已内置这套保护。
 
 ### 7.6 紧凑但不拥挤
 
