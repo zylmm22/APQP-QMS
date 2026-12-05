@@ -169,8 +169,10 @@
   vertical-align: middle;
 }
 
+/* 上下 6px：单行 20 + 12 = 32px，仍由单元格的 36px 高度兜住；
+ * 多行折行时文字与上下边框留出 6px，不会贴边。 */
 .el-table .cell {
-  padding: 0 var(--space-4);
+  padding: 6px var(--space-4);
   line-height: 20px;
 }
 

@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import type * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
+import {
+  axisCategory,
+  axisValue,
+  chartColor,
+  chartLegend,
+  chartTitle,
+  chartTokens,
+  chartTooltip,
+  cssVar,
+  initChart,
+  tooltipRow,
+} from '@/utils/chartTheme'
 
 /**
  * GR&R 结果的四张统计图。
@@ -26,9 +38,10 @@ const props = withDefaults(defineProps<{
   tolerance: null,
 })
 
-const OPERATOR_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#dc2626']
-const AXIS_LINE = { lineStyle: { color: '#94a3b8' } }
-const SPLIT_LINE = { lineStyle: { color: '#e2e8f0', type: 'dashed' as const } }
+/** 评价人颜色按顺序取 --color-chart-1..6，不在组件里写死 */
+function operatorColor(index: number): string {
+  return chartColor(index + 1)
+}
 
 const meanEl = ref<HTMLDivElement>()
 const rangeEl = ref<HTMLDivElement>()
@@ -105,26 +118,25 @@ function lineOption(title: string, xLabels: string[], series: {
   data: number[]
   color: string
 }[], limits: { name: string; value: number; color: string }[]): EChartsOption {
+  const tokens = chartTokens()
   return {
-    title: { text: title, left: 8, textStyle: { fontSize: 14, fontWeight: 600, color: '#0f172a' } },
-    tooltip: { trigger: 'axis' },
-    legend: { top: 6, right: 8, icon: 'roundRect', itemWidth: 10, itemHeight: 3 },
+    title: chartTitle(title),
+    tooltip: chartTooltip({
+      trigger: 'axis',
+      axisPointer: { type: 'line', lineStyle: { color: tokens.border } },
+      formatter: (params: unknown) => {
+        const items = params as { seriesName: string; value: number; color: string; axisValue: string }[]
+        if (!items.length) {
+          return ''
+        }
+        const rows = items.map((item) => tooltipRow(item.seriesName, String(item.value), item.color))
+        return `<div style="margin-bottom:4px;font-weight:600;">${items[0].axisValue}</div>${rows.join('')}`
+      },
+    }),
+    legend: chartLegend(),
     grid: { left: 60, right: 56, top: 52, bottom: 40 },
-    xAxis: {
-      type: 'category',
-      data: xLabels,
-      axisLine: AXIS_LINE,
-      axisTick: { show: false },
-      axisLabel: { color: '#64748b', fontSize: 11 },
-    },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: SPLIT_LINE,
-      axisLabel: { color: '#64748b', fontSize: 11 },
-    },
+    xAxis: axisCategory(xLabels),
+    yAxis: axisValue(),
     series: series.map((item) => ({
       name: item.name,
       type: 'line',
@@ -135,7 +147,16 @@ function lineOption(title: string, xLabels: string[], series: {
       markLine: {
         silent: true,
         symbol: 'none',
-        label: { position: 'insideEndTop', fontSize: 10, color: '#64748b' },
+        label: {
+          position: 'insideEndTop',
+          fontSize: 10,
+          color: tokens.textTertiary,
+          fontFamily: tokens.fontMono,
+          formatter: (params: unknown) => {
+            const mark = params as { name: string; value: number }
+            return `${mark.name} ${Number(mark.value).toFixed(4)}`
+          },
+        },
         data: limits.map((limit) => ({
           yAxis: limit.value,
           name: limit.name,
@@ -150,93 +171,81 @@ function buildOptions() {
   if (!hasData.value) {
     return
   }
+  const tokens = chartTokens()
   const { means, ranges } = stats.value
   const seriesOf = (matrix: number[][]) => matrix.map((values, index) => ({
     name: `评价人 ${index + 1}`,
     data: values,
-    color: OPERATOR_COLORS[index % OPERATOR_COLORS.length],
+    color: operatorColor(index),
   }))
 
   charts.mean?.setOption(lineOption('均值图 X̄', partLabels.value, seriesOf(means), [
-    { name: 'UCL', value: round(grandMean.value + a2.value * meanRange.value), color: '#dc2626' },
-    { name: 'CL', value: grandMean.value, color: '#16a34a' },
-    { name: 'LCL', value: round(grandMean.value - a2.value * meanRange.value), color: '#dc2626' },
+    { name: 'UCL', value: round(grandMean.value + a2.value * meanRange.value), color: tokens.controlLimit },
+    { name: 'CL', value: grandMean.value, color: tokens.centerLine },
+    { name: 'LCL', value: round(grandMean.value - a2.value * meanRange.value), color: tokens.controlLimit },
   ]), true)
 
   charts.range?.setOption(lineOption('极差图 R', partLabels.value, seriesOf(ranges), [
-    { name: 'UCL', value: round(d4.value * meanRange.value), color: '#dc2626' },
-    { name: 'CL', value: meanRange.value, color: '#16a34a' },
-    { name: 'LCL', value: round(d3.value * meanRange.value), color: '#dc2626' },
+    { name: 'UCL', value: round(d4.value * meanRange.value), color: tokens.controlLimit },
+    { name: 'CL', value: meanRange.value, color: tokens.centerLine },
+    { name: 'LCL', value: round(d3.value * meanRange.value), color: tokens.controlLimit },
   ]), true)
 
   const grr = Number(props.pctGrr ?? 0)
   // %PV 由调用方按 PV/TV 精确算出；没传时退回 √(100−%GRR²) 的近似
   const pv = props.pctPv ? Number(props.pctPv) : Math.sqrt(Math.max(0, 10000 - grr * grr))
+  // %GRR 是判定项：>30% 不可接受、10–30% 条件接受、<10% 可接受
+  const grrColor = grr > 30
+    ? cssVar('--color-status-danger')
+    : grr > 10 ? cssVar('--color-status-warning') : cssVar('--color-status-success')
+
   charts.variance?.setOption({
-    title: { text: '变差分量', left: 8, textStyle: { fontSize: 14, fontWeight: 600, color: '#0f172a' } },
-    tooltip: { trigger: 'item', valueFormatter: (value: unknown) => `${Number(value).toFixed(1)}%` },
+    title: chartTitle('变差分量'),
+    tooltip: chartTooltip({
+      trigger: 'item',
+      formatter: (params: unknown) => {
+        const item = params as { name: string; value: number; color: string }
+        return tooltipRow(item.name, `${Number(item.value).toFixed(1)}%`, item.color)
+      },
+    }),
     grid: { left: 48, right: 24, top: 52, bottom: 32 },
-    xAxis: {
-      type: 'category',
-      data: ['%EV', '%AV', '%GRR', '%PV'],
-      axisLine: AXIS_LINE,
-      axisTick: { show: false },
-      axisLabel: { color: '#64748b', fontSize: 11 },
-    },
-    yAxis: {
-      type: 'value',
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: SPLIT_LINE,
-      axisLabel: { color: '#64748b', fontSize: 11, formatter: '{value}%' },
-    },
+    xAxis: axisCategory(['%EV', '%AV', '%GRR', '%PV']),
+    yAxis: axisValue({ formatter: (value: number) => `${value}%` }),
     series: [{
       type: 'bar',
       barWidth: '46%',
       data: [
-        { value: Number(props.pctEv ?? 0), itemStyle: { color: '#2563eb' } },
-        { value: Number(props.pctAv ?? 0), itemStyle: { color: '#7c3aed' } },
-        {
-          value: grr,
-          itemStyle: { color: grr > 30 ? '#dc2626' : grr > 10 ? '#d97706' : '#16a34a' },
-        },
-        { value: round(pv), itemStyle: { color: '#64748b' } },
+        { value: Number(props.pctEv ?? 0), itemStyle: { color: chartColor(1) } },
+        { value: Number(props.pctAv ?? 0), itemStyle: { color: chartColor(3) } },
+        { value: grr, itemStyle: { color: grrColor } },
+        { value: round(pv), itemStyle: { color: chartColor(6) } },
       ],
-      label: { show: true, position: 'top', fontSize: 11, formatter: '{c}%' },
+      label: {
+        show: true,
+        position: 'top',
+        fontSize: 11,
+        color: tokens.textSecondary,
+        fontFamily: tokens.fontMono,
+        formatter: '{c}%',
+      },
     }],
   } as EChartsOption, true)
 
   // 交互作用图：每个零件一条折线，横轴是评价人
   charts.interaction?.setOption({
-    title: {
-      text: '交互作用图',
-      left: 8,
-      textStyle: { fontSize: 14, fontWeight: 600, color: '#0f172a' },
-    },
-    tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', top: 6, right: 8, icon: 'roundRect', itemWidth: 10, itemHeight: 3 },
+    title: chartTitle('交互作用图'),
+    tooltip: chartTooltip({ trigger: 'axis' }),
+    legend: { ...chartLegend(), type: 'scroll' },
     grid: { left: 60, right: 24, top: 52, bottom: 40 },
-    xAxis: {
-      type: 'category',
-      data: Array.from({ length: operators.value }, (_, i) => `评价人 ${i + 1}`),
-      axisLine: AXIS_LINE,
-      axisTick: { show: false },
-      axisLabel: { color: '#64748b', fontSize: 11 },
-    },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: SPLIT_LINE,
-      axisLabel: { color: '#64748b', fontSize: 11 },
-    },
+    xAxis: axisCategory(Array.from({ length: operators.value }, (_, i) => `评价人 ${i + 1}`)),
+    yAxis: axisValue(),
     series: Array.from({ length: Math.min(parts.value, 10) }, (_, part) => ({
       name: `P${part + 1}`,
       type: 'line' as const,
       symbolSize: 5,
       data: means.map((line) => line[part]),
-      lineStyle: { width: 1.3 },
+      lineStyle: { width: 1.3, color: chartColor(part + 1) },
+      itemStyle: { color: chartColor(part + 1) },
     })),
   } as EChartsOption, true)
 }
@@ -261,7 +270,7 @@ onMounted(() => {
   ]
   entries.forEach(([key, element]) => {
     if (element) {
-      charts[key] = echarts.init(element)
+      charts[key] = initChart(element)
     }
   })
   renderAll()

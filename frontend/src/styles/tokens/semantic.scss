@@ -85,6 +85,9 @@
   /* ---------------------------------------------------------- 焦点与选区 */
   --color-focus-ring: rgba(3, 105, 161, 0.35);
   --color-selection: var(--p-blue-100);
+  /* 画布上的轻遮罩 / 弹层背景，避免组件里写 rgba(15,23,42,.03) */
+  --color-overlay-subtle: rgba(15, 23, 42, 0.03);
+  --color-overlay: rgba(15, 23, 42, 0.5);
 
   /* ---------------------------------------------------------- 图表（SPC / MSA / 看板） */
   --color-chart-1: var(--p-blue-600);
@@ -98,6 +101,52 @@
   --color-chart-control-limit: var(--p-red-600);
   --color-chart-center-line: var(--p-slate-600);
   --color-chart-target: var(--p-green-600);
+
+  /* ---------------------------------------------------------- 画布分类编码
+   * FMEA 结构树 / PFD 设计器里的节点类型色。分类色只承担「区分」，不表达好坏，
+   * 所以不用状态色；每条包含 text / fill / stroke / edge 四个通道，画布与导出共用。
+   */
+  --color-node-structure: var(--p-slate-700);
+  --color-node-structure-fill: var(--p-slate-100);
+  --color-node-structure-stroke: var(--p-slate-300);
+  --color-node-structure-root: var(--p-slate-600);
+  --color-node-structure-root-stroke: var(--p-slate-700);
+  --color-node-structure-edge: var(--p-slate-400);
+
+  --color-node-function: var(--p-green-700);
+  --color-node-function-fill: var(--p-green-50);
+  --color-node-function-stroke: var(--p-green-200);
+  --color-node-function-edge: var(--p-green-500);
+
+  --color-node-characteristic: var(--p-blue-700);
+  --color-node-characteristic-fill: var(--p-blue-50);
+  --color-node-characteristic-stroke: var(--p-blue-200);
+  --color-node-characteristic-edge: var(--p-blue-400);
+
+  --color-node-failure-mode: var(--p-red-600);
+  --color-node-failure-mode-fill: var(--p-red-50);
+  --color-node-failure-mode-stroke: var(--p-red-200);
+  --color-node-failure-mode-edge: var(--p-red-500);
+
+  --color-node-failure-effect: var(--p-orange-600);
+  --color-node-failure-effect-fill: var(--p-orange-50);
+  --color-node-failure-effect-stroke: var(--p-orange-200);
+  --color-node-failure-effect-edge: var(--p-orange-500);
+
+  --color-node-failure-cause: var(--p-amber-600);
+  --color-node-failure-cause-fill: var(--p-amber-50);
+  --color-node-failure-cause-stroke: var(--p-amber-200);
+  --color-node-failure-cause-edge: var(--p-amber-500);
+
+  --color-node-prevention: var(--p-indigo-600);
+  --color-node-prevention-fill: var(--p-indigo-50);
+  --color-node-prevention-stroke: var(--p-indigo-200);
+  --color-node-prevention-edge: var(--p-indigo-600);
+
+  --color-node-detection: var(--p-cyan-700);
+  --color-node-detection-fill: var(--p-cyan-50);
+  --color-node-detection-stroke: var(--p-cyan-200);
+  --color-node-detection-edge: var(--p-cyan-700);
 
   /* ---------------------------------------------------------- APQP 五阶段 */
   --color-phase-1: var(--p-blue-600);

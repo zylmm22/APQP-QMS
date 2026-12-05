@@ -265,16 +265,27 @@ Element Plus 关键映射（详见 `element-plus.scss`）：
 
 控制图上的告警点必须同时显示规则编号；表格/提示条写“规则 1 · 超出 3σ”，不能只标红点。
 
-ECharts 不能直接读取 CSS 变量，用统一桥接函数：
+ECharts 不能直接读取 CSS 变量，统一走 `utils/chartTheme.ts`，组件里不要写死十六进制：
 
 ```ts
-// utils/chartTheme.ts
-export function cssVar(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-}
+import {
+  initChart, chartTokens, chartTitle, chartTooltip, tooltipRow,
+  axisCategory, axisValue, chartColor,
+  wecoRuleOf, wecoColor, wecoLabel,
+} from '@/utils/chartTheme'
 
-export const wecoColor = (rule: number) => cssVar(`--color-weco-${rule}`)
+const chart = initChart(el)          // 注册令牌主题后初始化，别直接 echarts.init
+const rule = wecoRuleOf(point.reason) // 从后端 reason 里解析「规则 N」
+chart.setOption({
+  title: chartTitle('X̄ 控制图'),
+  tooltip: chartTooltip({ trigger: 'item' }),
+  xAxis: axisCategory(labels),
+  yAxis: axisValue({ formatter: (v) => v.toFixed(4) }),
+  series: [{ type: 'line', itemStyle: { color: wecoColor(rule) } }],
+})
 ```
+
+画布类组件（SVG / X6）不引 ECharts，改用 `utils/cssVar.ts` 的 `token()` 读取并缓存令牌；导出图片时把令牌解析成具体色值再写进脱离页面的 SVG。
 
 ### 6.3 门禁与审批
 

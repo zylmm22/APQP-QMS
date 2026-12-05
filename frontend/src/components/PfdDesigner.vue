@@ -5,6 +5,7 @@ import dagre from '@dagrejs/dagre'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PfdStep, PfdLink, PfdMode, StepType } from '@/api/pfd'
 import { adaptivePfdLayout } from '@/utils/pfdLayout'
+import { token } from '@/utils/cssVar'
 
 /**
  * 工艺流程图编辑器（AntV X6）。
@@ -62,12 +63,28 @@ interface StepStyle {
   icon: string
 }
 
-/** 四类标准工序图标（ISA / ASME 符号的简化画法）。颜色跟全站语义色一致。 */
-const STEP_STYLES: Record<string, StepStyle> = {
-  加工: { fill: '#eff4ff', stroke: '#2563eb', icon: 'M4 4h16v16H4z' },
-  检验: { fill: '#fffbeb', stroke: '#d97706', icon: 'M12 4l8 14H4z' },
-  搬运: { fill: '#ecfdf3', stroke: '#16a34a', icon: 'M12 3l5 6h-3v6h4l-6 7-6-7h4V9H7z' },
-  暂存: { fill: '#f1f5f9', stroke: '#64748b', icon: 'M5 7h14l-2 12H7z M8 3h8v3H8z' },
+/** 四类标准工序图标（ISA / ASME 符号的简化画法）。颜色走语义令牌，不写死。 */
+const STEP_ICONS: Record<string, string> = {
+  加工: 'M4 4h16v16H4z',
+  检验: 'M12 4l8 14H4z',
+  搬运: 'M12 3l5 6h-3v6h4l-6 7-6-7h4V9H7z',
+  暂存: 'M5 7h14l-2 12H7z M8 3h8v3H8z',
+}
+
+/** 工序类型的填充 / 描边取自语义令牌：加工=主色，检验=警示，搬运=成功，暂存=中性 */
+function stepStyle(type: string): StepStyle {
+  const icon = STEP_ICONS[type] ?? STEP_ICONS['加工']
+  switch (type) {
+    case '检验':
+      return { fill: token('--color-status-warning-soft'), stroke: token('--color-status-warning'), icon }
+    case '搬运':
+      return { fill: token('--color-status-success-soft'), stroke: token('--color-status-success'), icon }
+    case '暂存':
+      return { fill: token('--color-bg-muted'), stroke: token('--color-status-info'), icon }
+    case '加工':
+    default:
+      return { fill: token('--color-action-primary-soft'), stroke: token('--color-action-primary'), icon }
+  }
 }
 
 const STEP_TYPES: StepType[] = ['加工', '检验', '搬运', '暂存']
@@ -85,7 +102,7 @@ const traceType = ref<StepType>('加工')
 let graph: Graph | null = null
 let lastSignature = ''
 
-const palette = computed(() => STEP_TYPES.map((type) => ({ type, ...STEP_STYLES[type] })))
+const palette = computed(() => STEP_TYPES.map((type) => ({ type, ...stepStyle(type) })))
 const direction = computed(() => props.direction)
 
 function nodeId(stepId: string) {
@@ -254,7 +271,7 @@ function nodeAttrs(style: StepStyle) {
       textAnchor: 'start',
       textVerticalAnchor: 'middle',
       fontSize: 12,
-      fill: '#0f172a',
+      fill: token('--color-text-primary'),
     },
   }
 }
@@ -270,7 +287,7 @@ function render(force = false) {
     props.steps.forEach((step) => {
       const cell = graph!.getCellById(nodeId(step.id))
       if (cell && cell.isNode()) {
-        cell.setAttrs(nodeAttrs(STEP_STYLES[step.stepType] ?? STEP_STYLES['加工']))
+        cell.setAttrs(nodeAttrs(stepStyle(step.stepType)))
       }
     })
     highlight()
@@ -286,7 +303,7 @@ function render(force = false) {
     })
 
     props.steps.forEach((step) => {
-      const style = STEP_STYLES[step.stepType] ?? STEP_STYLES['加工']
+      const style = stepStyle(step.stepType)
       const label = `${step.stepNo}  ${step.name}`
       const attrs = nodeAttrs(style)
       const existing = graph!.getCellById(nodeId(step.id))
@@ -359,7 +376,7 @@ function render(force = false) {
         connector: { name: 'rounded', args: { radius: 8 } },
         attrs: {
           line: {
-            stroke: '#94a3b8',
+            stroke: token('--color-border-strong'),
             strokeWidth: 1.8,
             targetMarker: { name: 'block', size: 8 },
           },
@@ -402,7 +419,13 @@ function portGroup(position: 'left' | 'right' | 'top' | 'bottom') {
   return {
     position,
     attrs: {
-      circle: { r: 4.5, magnet: true, stroke: '#cbd5e1', strokeWidth: 1.4, fill: '#fff' },
+      circle: {
+        r: 4.5,
+        magnet: true,
+        stroke: token('--color-border-strong'),
+        strokeWidth: 1.4,
+        fill: token('--color-bg-surface'),
+      },
     },
   }
 }
@@ -486,11 +509,11 @@ function drawBackgroundImage() {
   }
   const bg = backgroundRect.value
   if (!props.backgroundImage || !bg) {
-    graph.drawBackground({ color: '#ffffff' })
+    graph.drawBackground({ color: token('--color-bg-surface', '#ffffff') })
     return
   }
   graph.drawBackground({
-    color: '#ffffff',
+    color: token('--color-bg-surface', '#ffffff'),
     image: props.backgroundImage,
     position: { x: 0, y: 0 },
     // 必须给具体尺寸：写 'contain' 只在初始化铺一次，缩放后底图不会跟着变
@@ -506,17 +529,23 @@ function highlight() {
   }
   graph.getNodes().forEach((node) => {
     const step = node.getData() as CanvasStep
-    const style = STEP_STYLES[step.stepType] ?? STEP_STYLES['加工']
+    const style = stepStyle(step.stepType)
     const active = step.id === selectedId.value
     const isSource = step.id === linkSource.value
-    const stroke = isSource ? '#d97706' : active ? '#1d4ed8' : style.stroke
+    const accent = token('--color-action-primary')
+    const stroke = isSource ? token('--color-status-warning') : active ? accent : style.stroke
     node.setAttrs({
       body: { fill: style.fill, stroke, strokeWidth: isSource || active ? 3 : 1.5 },
     })
   })
   graph.getEdges().forEach((edge) => {
     const active = linkIdOf(edge.id) === selectedLinkId.value
-    edge.setAttrs({ line: { stroke: active ? '#1d4ed8' : '#94a3b8', strokeWidth: active ? 3 : 1.8 } })
+    edge.setAttrs({
+      line: {
+        stroke: active ? token('--color-action-primary') : token('--color-border-strong'),
+        strokeWidth: active ? 3 : 1.8,
+      },
+    })
   })
 }
 
@@ -667,12 +696,12 @@ onMounted(() => {
     // 标签页在后台时 rAF 不触发，画布会一直空白（模型有数据但没有任何视图）。
     async: false,
     // 画布本身不画底色：底图由 X6 background 绘制，它随 scale/translate 一起变换
-    background: { color: '#ffffff' },
+    background: { color: token('--color-bg-surface', '#ffffff') },
     grid: {
       visible: !props.backgroundImage,
       size: 10,
       type: 'dot',
-      args: { color: '#e2e8f0' },
+      args: { color: token('--color-border') },
     },
     panning: { enabled: true, eventTypes: ['leftMouseDown', 'mouseWheel'] },
     // 有底图时要能缩到看全整张图；没有底图时 0.3 已经够用
@@ -749,7 +778,7 @@ defineExpose({
       <span class="palette-title">新建工序</span>
       <el-button v-for="item in palette" :key="item.type" size="small"
                  :disabled="readonly"
-                 :style="{ borderColor: item.stroke, background: item.fill, color: '#0f172a' }"
+                 :style="{ borderColor: item.stroke, background: item.fill, color: 'var(--color-text-primary)' }"
                  @click="addStep(item.type)">
         <svg class="pfd-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path :d="item.icon" fill="none" :stroke="item.stroke" stroke-width="1.8"
@@ -807,22 +836,23 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--apqp-border);
-  border-radius: var(--apqp-radius);
-  background: var(--apqp-bg-subtle);
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
 }
 
 .palette-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--apqp-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
 }
 
 .palette-tip {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
 }
 
 .pfd-icon {
@@ -835,8 +865,8 @@ defineExpose({
 .canvas-wrap {
   position: relative;
   width: 100%;
-  border: 1px solid var(--apqp-border);
-  border-radius: var(--apqp-radius);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 

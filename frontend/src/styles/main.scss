@@ -330,6 +330,12 @@ body {
   background: currentColor;
 }
 
+.status-badge.is-primary {
+  --badge-color: var(--color-action-primary);
+  --badge-bg: var(--color-action-primary-soft);
+  --badge-border: var(--color-action-primary-border);
+}
+
 .status-badge.is-success {
   --badge-color: var(--color-status-success);
   --badge-bg: var(--color-status-success-soft);
