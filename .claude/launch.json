@@ -4,7 +4,7 @@
     {
       "name": "apqp-frontend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "apqp-qms/frontend", "run", "dev"],
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
       "port": 3000
     }
   ]

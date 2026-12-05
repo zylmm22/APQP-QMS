@@ -28,7 +28,6 @@
 ## 2. 目录结构
 
 ```text
-apqp-qms/
 ├── backend/                     # Maven 多模块工程
 │   ├── pom.xml                  # 父 POM：依赖与版本管理
 │   ├── common/                  # 统一返回体 R、分页、基础实体、精度工具

@@ -3,13 +3,13 @@ name: CI
 on:
   push:
     paths:
-      - 'apqp-qms/frontend/**'
-      - 'apqp-qms/backend/**'
+      - 'frontend/**'
+      - 'backend/**'
       - '.github/workflows/ci.yml'
   pull_request:
     paths:
-      - 'apqp-qms/frontend/**'
-      - 'apqp-qms/backend/**'
+      - 'frontend/**'
+      - 'backend/**'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
 
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: apqp-qms/frontend
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
 
@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: apqp-qms/frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: apqp-qms/backend
+        working-directory: backend
     steps:
       - uses: actions/checkout@v7
 
@@ -63,7 +63,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          cache-dependency-path: apqp-qms/backend/**/pom.xml
+          cache-dependency-path: backend/**/pom.xml
 
       - name: Run tests
         run: mvn -B -ntp test
