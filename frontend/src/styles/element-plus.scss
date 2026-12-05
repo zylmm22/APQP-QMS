@@ -108,6 +108,10 @@
   --el-component-size-small: var(--control-height-sm);
   --el-component-size-large: var(--control-height-lg);
 
+  /* 动效时长与语义层对齐：弹窗、抽屉、下拉、Tooltip 统一 180ms，
+   * 120ms 只用于离开/收起，避免 Element Plus 默认 300ms 带来的迟滞感。 */
+  --el-transition-duration: var(--duration-base);
+
   /* ---------------------------------------------------------- 阴影与遮罩 */
   --el-box-shadow: var(--shadow-md);
   --el-box-shadow-light: var(--shadow-sm);

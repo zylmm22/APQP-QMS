@@ -1486,7 +1486,9 @@ defineExpose({
 .fmea-tree-canvas {
   position: relative;
   width: 100%;
-  height: calc(100vh - 210px);
+  /* 视口高度减去顶栏、页面页头、视图页签、分析工具栏与内容区内边距，
+   * 与全局 .page / AppLayout 的骨架高度保持一致，避免整页出现滚动条 */
+  height: calc(100vh - 240px);
   min-height: 570px;
   overflow: hidden;
   border: 1px solid var(--color-border);

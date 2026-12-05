@@ -274,6 +274,13 @@
   --ease-decelerate: var(--p-ease-decelerate);
   --ease-accelerate: var(--p-ease-accelerate);
 
+  /* 动效位移与抬升幅度：motion.scss 与交互卡片共用，避免各页面各写一个 px */
+  --motion-distance-xs: 4px;
+  --motion-distance-sm: 8px;
+  --motion-distance-md: 12px;
+  --motion-lift-button: -1px;
+  --motion-lift-card: -2px;
+
   --control-height-sm: var(--p-control-height-sm);
   --control-height: var(--p-control-height);
   --control-height-lg: var(--p-control-height-lg);

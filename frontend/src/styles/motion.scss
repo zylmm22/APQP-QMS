@@ -1,0 +1,271 @@
+/* ============================================================================
+ * 全局交互动效层
+ *
+ * 原则：动效只做「状态变化的旁白」，不参与信息表达。
+ *   - 进入用减速曲线（--ease-decelerate），离开用加速曲线（--ease-accelerate）；
+ *   - 位移不超过 12px，不缩放整页，不做无限循环动画；
+ *   - 所有时长、位移、阴影都走语义令牌，页面不再各写一套数字；
+ *   - prefers-reduced-motion: reduce 时全部退化为即时状态切换。
+ *
+ * 本文件由 main.scss 在 element-plus 之后引入，因此可以覆盖 Element Plus
+ * 自带的 dialog / drawer 过渡，且不影响主题变量映射。
+ * ========================================================================== */
+
+/* ------------------------------------------------------------ 页面切换
+ * 用法（AppLayout / App.vue）：
+ *   <transition name="page-enter" mode="out-in">
+ *     <component :is="Component" />
+ *   </transition>
+ *
+ * 只做「进入」：旧页立即卸载，新页从页面底色淡入 180ms、上移 4px。
+ * 不要再给旧页写离场动画——mode="out-in" 会等离场跑完才挂载新页，
+ * 离场 + 入场串行时中间必然出现空白帧；快速切换模块时，这就是
+ * 「页面闪一下」的主要来源。新页的数据加载改由下方遮罩防抖处理。
+ */
+
+.page-enter-active {
+  transition:
+    opacity var(--duration-base) var(--ease-decelerate),
+    transform var(--duration-base) var(--ease-decelerate);
+  will-change: opacity, transform;
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translate3d(0, var(--motion-distance-xs), 0);
+}
+
+/* 顶层登录页 ↔ 布局：同样只做进入，不位移整个应用骨架 */
+.route-fade-enter-active {
+  transition: opacity var(--duration-base) var(--ease-decelerate);
+}
+
+.route-fade-enter-from {
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------ 加载遮罩防抖
+ * 路由切换会重新挂载页面并立刻触发 v-loading；请求稍快就会出现
+ * 「转圈刚出现就消失」，看起来像页面在闪。这里把遮罩入场延后 240ms：
+ *   - 240ms 内完成的请求完全不显示遮罩；
+ *   - 更慢的请求在 240ms 后淡入，反馈仍然明确。
+ * 延迟期间遮罩已在 DOM 中，仍会拦截点击，避免重复提交；离开立即淡出。
+ */
+
+.el-loading-mask {
+  transition-duration: var(--duration-fast);
+}
+
+.el-loading-mask.el-loading-fade-enter-active {
+  transition-delay: 240ms;
+}
+
+/* ------------------------------------------------------------ 按钮微交互
+ * 仅对实体按钮做 1px 抬升 + 轻阴影；文字/链接按钮保持原地，
+ * 避免表格操作列、输入框组合按钮和按钮组出现接缝错位。
+ */
+
+.el-button:not(.is-disabled):not(.is-text):not(.is-link) {
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .el-button:not(.is-disabled):not(.is-text):not(.is-link):hover {
+    transform: translateY(var(--motion-lift-button));
+    box-shadow: var(--shadow-sm);
+  }
+
+  .el-button:not(.is-disabled):not(.is-text):not(.is-link):active {
+    transform: translateY(0);
+    box-shadow: var(--shadow-xs);
+  }
+}
+
+/* 密集区域不做抬升：行内按钮漂浮会破坏 36px 行高的稳定感 */
+@media (hover: hover) and (pointer: fine) {
+  .el-table .el-button:hover,
+  .el-table .el-button:active,
+  .el-button-group .el-button:hover,
+  .el-button-group .el-button:active,
+  .el-input-group__append .el-button:hover,
+  .el-input-group__append .el-button:active,
+  .el-input-group__prepend .el-button:hover,
+  .el-input-group__prepend .el-button:active {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+/* ------------------------------------------------------------ 卡片微交互
+ * 默认卡片是静态容器（含表格的 .card-flush 尤其不能被鼠标经过就抬起），
+ * 因此只有显式声明可交互的卡片才获得抬升：.is-interactive / [data-hover-lift]。
+ *
+ * 用法：
+ *   <div class="card is-interactive" role="button" tabindex="0" @click="open">
+ *   <div class="card" data-hover-lift>   // 仅视觉反馈，不暗示可点击
+ */
+
+.card.is-interactive,
+.card[data-hover-lift],
+.stat.is-interactive,
+.stat[data-hover-lift],
+.el-card.is-hoverable,
+a.card,
+button.card {
+  transition:
+    transform var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
+}
+
+.card.is-interactive,
+.stat.is-interactive,
+a.card,
+button.card {
+  cursor: pointer;
+}
+
+.card.is-interactive:focus-visible,
+.stat.is-interactive:focus-visible,
+.el-card.is-hoverable:focus-visible,
+a.card:focus-visible,
+button.card:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card.is-interactive:hover,
+  .card[data-hover-lift]:hover,
+  .stat.is-interactive:hover,
+  .stat[data-hover-lift]:hover,
+  .el-card.is-hoverable:hover,
+  a.card:hover,
+  button.card:hover {
+    transform: translateY(var(--motion-lift-card));
+    border-color: var(--color-border-strong);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+/* ------------------------------------------------------------ 对话框
+ * Element Plus 的 dialog 用 animation 而不是 transition 控制进出场。
+ * 这里只覆盖动画本身，不改组件的挂载、遮罩与关闭逻辑：
+ *   遮罩 180ms 淡入 / 120ms 淡出；
+ *   弹窗 180ms 从上方 12px 落位，离开 120ms 轻微下沉。
+ */
+
+@keyframes apqp-overlay-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes apqp-overlay-leave {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes apqp-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, calc(var(--motion-distance-md) * -1), 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes apqp-dialog-leave {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, var(--motion-distance-xs), 0) scale(0.995);
+  }
+}
+
+.dialog-fade-enter-active {
+  animation: apqp-overlay-enter var(--duration-base) var(--ease-standard) both;
+}
+
+.dialog-fade-enter-active .el-overlay-dialog {
+  animation: apqp-dialog-enter var(--duration-base) var(--ease-decelerate) both;
+}
+
+.dialog-fade-leave-active {
+  animation: apqp-overlay-leave var(--duration-fast) var(--ease-accelerate) both;
+}
+
+.dialog-fade-leave-active .el-overlay-dialog {
+  animation: apqp-dialog-leave var(--duration-fast) var(--ease-accelerate) both;
+}
+
+/* ------------------------------------------------------------ 抽屉
+ * 抽屉保留 Element Plus 的方向语义（ltr / rtl / ttb / btt），
+ * 只把默认的 all 300ms 收窄为「位移用减速/加速曲线，遮罩用标准曲线」。
+ */
+
+.el-drawer-fade-enter-active {
+  transition: background-color var(--duration-base) var(--ease-standard);
+}
+
+.el-drawer-fade-enter-active .el-drawer {
+  transition: transform var(--duration-base) var(--ease-decelerate);
+}
+
+.el-drawer-fade-leave-active {
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.el-drawer-fade-leave-active .el-drawer {
+  transition: transform var(--duration-fast) var(--ease-accelerate);
+}
+
+/* ------------------------------------------------------------ 可访问性
+ * 系统设置里开启「减少动态效果」后：
+ *   - 所有动画/过渡压缩为即时完成；
+ *   - 取消位移与缩放，只保留颜色、边框、阴影等静态状态差异；
+ *   - 页面内滚动不再平滑滚动。
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .page-enter-from,
+  .route-fade-enter-from,
+  .el-button:not(.is-disabled):not(.is-text):not(.is-link):hover,
+  .el-button:not(.is-disabled):not(.is-text):not(.is-link):active,
+  .card.is-interactive:hover,
+  .card[data-hover-lift]:hover,
+  .stat.is-interactive:hover,
+  .stat[data-hover-lift]:hover,
+  .el-card.is-hoverable:hover,
+  a.card:hover,
+  button.card:hover,
+  .dialog-fade-enter-active .el-overlay-dialog,
+  .dialog-fade-leave-active .el-overlay-dialog {
+    transform: none !important;
+  }
+
+  /* 遮罩的 240ms 延迟是防闪烁，不是动效，减少动态效果时仍保留 */
+  .el-loading-mask.el-loading-fade-enter-active {
+    transition-delay: 240ms !important;
+  }
+}
