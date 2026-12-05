@@ -1,0 +1,146 @@
+/* ============================================================================
+ * Layer 1 — Primitive tokens（原始值层）
+ *
+ * 这里只放不带业务含义的原始尺度：色阶、字号、间距、圆角、阴影、动效。
+ * 页面和业务组件禁止直接引用 --p-*，请使用 tokens/semantic.scss 中的语义令牌。
+ * 色值与文档 frontend/src/styles/DESIGN-SYSTEM.md 保持一致。
+ * ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------- 中性色：工业冷灰 */
+  --p-white: #ffffff;
+  --p-slate-25: #fbfcfd;
+  --p-slate-50: #f7f9fb;
+  --p-slate-100: #eef2f6;
+  --p-slate-200: #e2e8f0;
+  --p-slate-300: #cbd5e1;
+  --p-slate-400: #94a3b8;
+  --p-slate-500: #64748b;
+  --p-slate-600: #475569;
+  --p-slate-700: #334155;
+  --p-slate-800: #1e293b;
+  --p-slate-900: #0f172a;
+  --p-slate-950: #080e1a;
+
+  /* ---------------------------------------------------------- 品牌色：安全深蓝 */
+  --p-blue-50: #eff6fc;
+  --p-blue-100: #dcedf9;
+  --p-blue-200: #b9dcf3;
+  --p-blue-300: #7fc0e8;
+  --p-blue-400: #3d9bd6;
+  --p-blue-500: #0f7abf;
+  --p-blue-600: #0369a1;
+  --p-blue-700: #075985;
+  --p-blue-800: #0b4a6f;
+  --p-blue-900: #0c3b57;
+
+  /* ---------------------------------------------------------- 功能色 */
+  --p-green-50: #f0fdf4;
+  --p-green-100: #dcfce7;
+  --p-green-500: #16a34a;
+  --p-green-600: #15803d;
+  --p-green-700: #166534;
+
+  --p-amber-50: #fffbeb;
+  --p-amber-100: #fef3c7;
+  --p-amber-500: #d97706;
+  --p-amber-600: #b45309;
+  --p-amber-700: #92400e;
+
+  --p-red-50: #fef2f2;
+  --p-red-100: #fee2e2;
+  --p-red-500: #dc2626;
+  --p-red-600: #b91c1c;
+  --p-red-700: #991b1b;
+
+  --p-orange-600: #c2410c;
+  --p-yellow-700: #a16207;
+
+  --p-cyan-50: #ecfeff;
+  --p-cyan-100: #cffafe;
+  --p-cyan-600: #0891b2;
+  --p-cyan-700: #0e7490;
+
+  --p-indigo-50: #eef2ff;
+  --p-indigo-100: #e0e7ff;
+  --p-indigo-600: #4f46e5;
+  --p-indigo-700: #4338ca;
+
+  /* ---------------------------------------------------------- 排版 */
+  --p-font-sans: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui,
+    -apple-system, sans-serif;
+  --p-font-mono: 'Cascadia Mono', 'SFMono-Regular', 'Segoe UI Mono', Consolas,
+    'Liberation Mono', monospace;
+
+  --p-font-size-2xs: 11px;
+  --p-font-size-xs: 12px;
+  --p-font-size-sm: 13px;
+  --p-font-size-base: 14px;
+  --p-font-size-md: 15px;
+  --p-font-size-lg: 16px;
+  --p-font-size-xl: 18px;
+  --p-font-size-2xl: 20px;
+  --p-font-size-3xl: 24px;
+  --p-font-size-4xl: 28px;
+
+  --p-line-height-tight: 1.25;
+  --p-line-height-snug: 1.35;
+  --p-line-height-normal: 1.5;
+  --p-line-height-relaxed: 1.6;
+
+  --p-font-weight-regular: 400;
+  --p-font-weight-medium: 500;
+  --p-font-weight-semibold: 600;
+  --p-font-weight-bold: 700;
+
+  /* ---------------------------------------------------------- 间距（2px 基准，高密度） */
+  --p-space-0: 0;
+  --p-space-1: 2px;
+  --p-space-2: 4px;
+  --p-space-3: 6px;
+  --p-space-4: 8px;
+  --p-space-5: 12px;
+  --p-space-6: 16px;
+  --p-space-7: 20px;
+  --p-space-8: 24px;
+  --p-space-9: 32px;
+  --p-space-10: 40px;
+
+  /* ---------------------------------------------------------- 圆角 */
+  --p-radius-xs: 2px;
+  --p-radius-sm: 4px;
+  --p-radius-md: 6px;
+  --p-radius-lg: 8px;
+  --p-radius-xl: 12px;
+  --p-radius-full: 999px;
+
+  /* ---------------------------------------------------------- 阴影：Fluent 2 式极轻 */
+  --p-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --p-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --p-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --p-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.14);
+
+  /* ---------------------------------------------------------- 动效 */
+  --p-duration-fast: 120ms;
+  --p-duration-base: 180ms;
+  --p-duration-slow: 240ms;
+  --p-ease-standard: cubic-bezier(0.33, 0, 0.67, 1);
+  --p-ease-decelerate: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --p-ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+
+  /* ---------------------------------------------------------- 层级 */
+  --p-z-base: 0;
+  --p-z-sticky: 10;
+  --p-z-dropdown: 100;
+  --p-z-overlay: 1000;
+  --p-z-modal: 2000;
+  --p-z-toast: 3000;
+
+  /* ---------------------------------------------------------- 控件与骨架密度 */
+  --p-control-height-sm: 28px;
+  --p-control-height: 32px;
+  --p-control-height-lg: 36px;
+  --p-table-row-height: 36px;
+  --p-sidebar-width: 228px;
+  --p-header-height: 56px;
+}

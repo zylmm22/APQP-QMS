@@ -1,0 +1,290 @@
+/* ============================================================================
+ * Layer 2 — Semantic tokens（语义层）
+ *
+ * 页面和业务组件只使用本层的 --color-* / --font-* / --space-* 等令牌。
+ * 业务域令牌（APQP 阶段、门禁、FMEA AP、SPC WECO、审批）也在这里定义，
+ * 保证同一业务状态在全系统只有一种颜色口径。
+ *
+ * 兼容说明：文件末尾保留旧 --apqp-* 名称并映射到新令牌，
+ * 现有页面无需改动；新代码请优先使用 --color-* 语义令牌。
+ * ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------- 表面与背景 */
+  --color-bg-canvas: var(--p-slate-50);
+  --color-bg-page: var(--p-slate-50);
+  --color-bg-surface: var(--p-white);
+  --color-bg-subtle: var(--p-slate-25);
+  --color-bg-muted: var(--p-slate-100);
+  --color-bg-inverse: var(--p-slate-900);
+  --color-bg-overlay: var(--p-white);
+
+  /* 侧栏：深海军蓝，与内容区形成稳定边界 */
+  --color-bg-sidebar: var(--p-slate-900);
+  --color-bg-sidebar-hover: var(--p-slate-800);
+  --color-bg-sidebar-active: var(--p-blue-700);
+
+  /* ---------------------------------------------------------- 文字 */
+  --color-text-primary: var(--p-slate-900);
+  --color-text-secondary: var(--p-slate-600);
+  --color-text-tertiary: var(--p-slate-500);
+  --color-text-placeholder: var(--p-slate-400);
+  --color-text-disabled: var(--p-slate-300);
+  --color-text-inverse: var(--p-white);
+  --color-text-link: var(--p-blue-600);
+  --color-text-sidebar: var(--p-slate-300);
+  --color-text-sidebar-muted: #7c8ca4;
+
+  /* ---------------------------------------------------------- 边框 */
+  --color-border-subtle: var(--p-slate-100);
+  --color-border: var(--p-slate-200);
+  --color-border-strong: var(--p-slate-300);
+  --color-border-focus: var(--p-blue-600);
+  --color-border-sidebar: var(--p-slate-800);
+  --color-border-sidebar-strong: var(--p-slate-700);
+
+  /* ---------------------------------------------------------- 操作 */
+  --color-action-primary: var(--p-blue-600);
+  --color-action-primary-hover: #035f91;
+  --color-action-primary-active: #025481;
+  --color-action-primary-soft: var(--p-blue-50);
+  --color-action-primary-border: var(--p-blue-200);
+  --color-action-primary-text: var(--p-blue-600);
+
+  --color-action-danger: var(--p-red-600);
+  --color-action-danger-hover: #a71919;
+  --color-action-danger-active: #941616;
+  --color-action-danger-soft: var(--p-red-50);
+
+  /* ---------------------------------------------------------- 状态 */
+  --color-status-success: var(--p-green-600);
+  --color-status-success-hover: #137337;
+  --color-status-success-active: #116631;
+  --color-status-success-soft: var(--p-green-50);
+  --color-status-success-border: #b9d9c5;
+
+  --color-status-warning: var(--p-amber-600);
+  --color-status-warning-hover: #a24b08;
+  --color-status-warning-active: #904207;
+  --color-status-warning-soft: var(--p-amber-50);
+  --color-status-warning-border: #e8cbb5;
+
+  --color-status-danger: var(--p-red-600);
+  --color-status-danger-hover: #a71919;
+  --color-status-danger-active: #941616;
+  --color-status-danger-soft: var(--p-red-50);
+  --color-status-danger-border: #eababa;
+
+  --color-status-info: var(--p-slate-600);
+  --color-status-info-hover: #404d5f;
+  --color-status-info-active: #384454;
+  --color-status-info-soft: #f1f5f9;
+  --color-status-info-border: #c8ccd2;
+  --color-status-online: var(--p-green-500);
+
+  /* ---------------------------------------------------------- 焦点与选区 */
+  --color-focus-ring: rgba(3, 105, 161, 0.35);
+  --color-selection: var(--p-blue-100);
+
+  /* ---------------------------------------------------------- 图表（SPC / MSA / 看板） */
+  --color-chart-1: var(--p-blue-600);
+  --color-chart-2: var(--p-cyan-700);
+  --color-chart-3: var(--p-indigo-600);
+  --color-chart-4: var(--p-amber-600);
+  --color-chart-5: var(--p-green-600);
+  --color-chart-6: var(--p-slate-500);
+  --color-chart-grid: var(--p-slate-200);
+  --color-chart-axis: var(--p-slate-500);
+  --color-chart-control-limit: var(--p-red-600);
+  --color-chart-center-line: var(--p-slate-600);
+  --color-chart-target: var(--p-green-600);
+
+  /* ---------------------------------------------------------- APQP 五阶段 */
+  --color-phase-1: var(--p-blue-600);
+  --color-phase-1-soft: var(--p-blue-50);
+  --color-phase-2: var(--p-cyan-700);
+  --color-phase-2-soft: var(--p-cyan-50);
+  --color-phase-3: var(--p-indigo-600);
+  --color-phase-3-soft: var(--p-indigo-50);
+  --color-phase-4: var(--p-amber-600);
+  --color-phase-4-soft: var(--p-amber-50);
+  --color-phase-5: var(--p-green-600);
+  --color-phase-5-soft: var(--p-green-50);
+
+  /* ---------------------------------------------------------- 门径状态 */
+  --color-gate-not-started: var(--p-slate-500);
+  --color-gate-not-started-soft: #f1f5f9;
+  --color-gate-in-progress: var(--p-blue-600);
+  --color-gate-in-progress-soft: var(--p-blue-50);
+  --color-gate-submitted: var(--p-amber-600);
+  --color-gate-submitted-soft: var(--p-amber-50);
+  --color-gate-approved: var(--p-green-600);
+  --color-gate-approved-soft: var(--p-green-50);
+  --color-gate-rejected: var(--p-red-600);
+  --color-gate-rejected-soft: var(--p-red-50);
+  --color-gate-locked: var(--p-slate-600);
+  --color-gate-locked-soft: var(--p-slate-100);
+
+  /* ---------------------------------------------------------- FMEA AP（高/中/低风险） */
+  --color-ap-high: var(--p-red-600);
+  --color-ap-high-soft: var(--p-red-50);
+  --color-ap-high-border: #eababa;
+  --color-ap-high-solid: var(--p-red-500);
+  --color-ap-medium: var(--p-amber-600);
+  --color-ap-medium-soft: var(--p-amber-50);
+  --color-ap-medium-border: #e8cbb5;
+  --color-ap-medium-solid: var(--p-amber-500);
+  --color-ap-low: var(--p-green-600);
+  --color-ap-low-soft: var(--p-green-50);
+  --color-ap-low-border: #b9d9c5;
+  --color-ap-low-solid: var(--p-green-500);
+
+  /* ---------------------------------------------------------- SPC WECO 判异
+   * 不按 8 条规则各配一种彩虹色：按严重度四级着色，规则编号必须同时显示。
+   * 1/5 严重，2/6 主要，3/7 中等，4/8 轻微。
+   */
+  --color-weco-critical: var(--p-red-600);
+  --color-weco-major: var(--p-orange-600);
+  --color-weco-moderate: var(--p-amber-600);
+  --color-weco-minor: var(--p-yellow-700);
+  --color-weco-1: var(--color-weco-critical);
+  --color-weco-2: var(--color-weco-major);
+  --color-weco-3: var(--color-weco-moderate);
+  --color-weco-4: var(--color-weco-minor);
+  --color-weco-5: var(--color-weco-critical);
+  --color-weco-6: var(--color-weco-major);
+  --color-weco-7: var(--color-weco-moderate);
+  --color-weco-8: var(--color-weco-minor);
+
+  /* ---------------------------------------------------------- 审批 */
+  --color-approval-approved: var(--p-green-600);
+  --color-approval-approved-soft: var(--p-green-50);
+  --color-approval-rejected: var(--p-red-600);
+  --color-approval-rejected-soft: var(--p-red-50);
+  --color-approval-pending: var(--p-amber-600);
+  --color-approval-pending-soft: var(--p-amber-50);
+  --color-approval-review: var(--p-blue-600);
+  --color-approval-review-soft: var(--p-blue-50);
+  --color-approval-draft: var(--p-slate-500);
+  --color-approval-draft-soft: #f1f5f9;
+
+  /* ---------------------------------------------------------- 排版语义 */
+  --font-family-sans: var(--p-font-sans);
+  --font-family-mono: var(--p-font-mono);
+
+  --font-size-2xs: var(--p-font-size-2xs);
+  --font-size-xs: var(--p-font-size-xs);
+  --font-size-sm: var(--p-font-size-sm);
+  --font-size-base: var(--p-font-size-base);
+  --font-size-md: var(--p-font-size-md);
+  --font-size-lg: var(--p-font-size-lg);
+  --font-size-xl: var(--p-font-size-xl);
+  --font-size-2xl: var(--p-font-size-2xl);
+  --font-size-3xl: var(--p-font-size-3xl);
+  --font-size-4xl: var(--p-font-size-4xl);
+
+  --line-height-tight: var(--p-line-height-tight);
+  --line-height-snug: var(--p-line-height-snug);
+  --line-height-normal: var(--p-line-height-normal);
+  --line-height-relaxed: var(--p-line-height-relaxed);
+
+  --font-weight-regular: var(--p-font-weight-regular);
+  --font-weight-medium: var(--p-font-weight-medium);
+  --font-weight-semibold: var(--p-font-weight-semibold);
+  --font-weight-bold: var(--p-font-weight-bold);
+
+  /* ---------------------------------------------------------- 密度语义 */
+  --space-0: var(--p-space-0);
+  --space-1: var(--p-space-1);
+  --space-2: var(--p-space-2);
+  --space-3: var(--p-space-3);
+  --space-4: var(--p-space-4);
+  --space-5: var(--p-space-5);
+  --space-6: var(--p-space-6);
+  --space-7: var(--p-space-7);
+  --space-8: var(--p-space-8);
+  --space-9: var(--p-space-9);
+  --space-10: var(--p-space-10);
+
+  --radius-xs: var(--p-radius-xs);
+  --radius-sm: var(--p-radius-sm);
+  --radius-md: var(--p-radius-md);
+  --radius-lg: var(--p-radius-lg);
+  --radius-xl: var(--p-radius-xl);
+  --radius-full: var(--p-radius-full);
+
+  --shadow-xs: var(--p-shadow-xs);
+  --shadow-sm: var(--p-shadow-sm);
+  --shadow-md: var(--p-shadow-md);
+  --shadow-lg: var(--p-shadow-lg);
+
+  --duration-fast: var(--p-duration-fast);
+  --duration-base: var(--p-duration-base);
+  --duration-slow: var(--p-duration-slow);
+  --ease-standard: var(--p-ease-standard);
+  --ease-decelerate: var(--p-ease-decelerate);
+  --ease-accelerate: var(--p-ease-accelerate);
+
+  --control-height-sm: var(--p-control-height-sm);
+  --control-height: var(--p-control-height);
+  --control-height-lg: var(--p-control-height-lg);
+  --table-row-height: var(--p-table-row-height);
+
+  /* ========================================================================
+   * 兼容层：旧 --apqp-* 令牌
+   * 仅用于承接现有页面；新代码请使用上面的 --color-* / --font-* / --space-*。
+   * ====================================================================== */
+
+  --apqp-primary: var(--color-action-primary);
+  --apqp-primary-hover: var(--color-action-primary-hover);
+  --apqp-primary-active: var(--color-action-primary-active);
+  --apqp-primary-soft: var(--color-action-primary-soft);
+  --apqp-primary-border: var(--color-action-primary-border);
+
+  --apqp-success: var(--color-status-success);
+  --apqp-success-soft: var(--color-status-success-soft);
+  --apqp-warning: var(--color-status-warning);
+  --apqp-warning-soft: var(--color-status-warning-soft);
+  --apqp-danger: var(--color-status-danger);
+  --apqp-danger-soft: var(--color-status-danger-soft);
+  --apqp-info: var(--color-status-info);
+  --apqp-info-soft: var(--color-status-info-soft);
+
+  --apqp-text: var(--color-text-primary);
+  --apqp-text-secondary: var(--color-text-secondary);
+  --apqp-text-muted: var(--color-text-tertiary);
+  --apqp-text-placeholder: var(--color-text-placeholder);
+  --apqp-border: var(--color-border);
+  --apqp-border-strong: var(--color-border-strong);
+  --apqp-bg: var(--color-bg-page);
+  --apqp-bg-subtle: var(--color-bg-subtle);
+  --apqp-card: var(--color-bg-surface);
+
+  --apqp-sidebar: var(--color-bg-sidebar);
+  --apqp-sidebar-hover: var(--color-bg-sidebar-hover);
+  --apqp-sidebar-active: var(--color-bg-sidebar-active);
+  --apqp-sidebar-text: var(--color-text-sidebar);
+  --apqp-sidebar-text-muted: var(--color-text-sidebar-muted);
+  --apqp-sidebar-divider: var(--color-border-sidebar);
+
+  --apqp-radius-sm: var(--radius-sm);
+  --apqp-radius: var(--radius-md);
+  --apqp-radius-lg: var(--radius-lg);
+  --apqp-shadow: var(--shadow-xs);
+  --apqp-shadow-hover: var(--shadow-md);
+
+  --apqp-space-1: var(--p-space-2);
+  --apqp-space-2: var(--p-space-4);
+  --apqp-space-3: var(--p-space-5);
+  --apqp-space-4: var(--p-space-6);
+  --apqp-space-5: var(--p-space-7);
+  --apqp-space-6: var(--p-space-8);
+  --apqp-space-8: var(--p-space-9);
+
+  --apqp-font-xs: var(--p-font-size-xs);
+  --apqp-font-sm: var(--p-font-size-sm);
+  --apqp-font-base: var(--p-font-size-base);
+  --apqp-font-lg: var(--p-font-size-lg);
+  --apqp-font-xl: var(--p-font-size-2xl);
+  --apqp-font-number: var(--font-family-mono);
+}

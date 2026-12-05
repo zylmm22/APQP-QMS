@@ -1,123 +1,18 @@
+@use './tokens/primitive';
+@use './tokens/semantic';
+@use './element-plus';
+
 /* ============================================================================
- * APQP QMS 设计 token
- * 工业精密：深蓝侧栏 + 技术蓝主色 + 1px 细边 + 极轻阴影 + 等宽数字
- * 所有页面只引用这里的变量，不再写死颜色。
+ * APQP QMS 全局样式入口
+ *
+ * 令牌分三层引入：
+ *   1. tokens/primitive.scss  原始色阶与尺度
+ *   2. tokens/semantic.scss   语义色 + 业务域令牌 + 旧 --apqp-* 别名
+ *   3. element-plus.scss      Element Plus 变量映射与紧凑密度
+ *
+ * 本文件只保留页面骨架、通用布局类、弹性文本工具与打印规则。
+ * 新页面请使用 --color-* 语义令牌，不要再写死颜色。
  * ========================================================================== */
-
-:root {
-  /* 品牌主色 */
-  --apqp-primary: #2563eb;
-  --apqp-primary-hover: #1d4ed8;
-  --apqp-primary-active: #1e40af;
-  --apqp-primary-soft: #eff4ff;
-  --apqp-primary-border: #bfd3fe;
-
-  /* 语义色 */
-  --apqp-success: #16a34a;
-  --apqp-success-soft: #ecfdf3;
-  --apqp-warning: #d97706;
-  --apqp-warning-soft: #fffbeb;
-  --apqp-danger: #dc2626;
-  --apqp-danger-soft: #fef2f2;
-  --apqp-info: #64748b;
-  --apqp-info-soft: #f1f5f9;
-
-  /* 中性色（slate 梯度） */
-  --apqp-text: #0f172a;
-  --apqp-text-secondary: #475569;
-  --apqp-text-muted: #64748b;
-  --apqp-text-placeholder: #94a3b8;
-  --apqp-border: #e2e8f0;
-  --apqp-border-strong: #cbd5e1;
-  --apqp-bg: #f6f8fb;
-  --apqp-bg-subtle: #f8fafc;
-  --apqp-card: #ffffff;
-
-  /* 侧栏 */
-  --apqp-sidebar: #0f172a;
-  --apqp-sidebar-hover: #1e293b;
-  --apqp-sidebar-active: #1d4ed8;
-  --apqp-sidebar-text: #cbd5e1;
-  --apqp-sidebar-text-muted: #7c8ca4;
-  --apqp-sidebar-divider: #1e293b;
-
-  /* 形状与阴影 */
-  --apqp-radius-sm: 4px;
-  --apqp-radius: 8px;
-  --apqp-radius-lg: 12px;
-  --apqp-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --apqp-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.08);
-
-  /* 间距刻度（dense：8 的倍数） */
-  --apqp-space-1: 4px;
-  --apqp-space-2: 8px;
-  --apqp-space-3: 12px;
-  --apqp-space-4: 16px;
-  --apqp-space-5: 20px;
-  --apqp-space-6: 24px;
-  --apqp-space-8: 32px;
-
-  /* 字号 */
-  --apqp-font-xs: 12px;
-  --apqp-font-sm: 13px;
-  --apqp-font-base: 14px;
-  --apqp-font-lg: 16px;
-  --apqp-font-xl: 20px;
-  --apqp-font-number: 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
-
-  /* Element Plus 主题覆盖（必须成组，否则 hover / 边框不跟随） */
-  --el-color-primary: #2563eb;
-  --el-color-primary-light-3: #6692f1;
-  --el-color-primary-light-5: #92b1f5;
-  --el-color-primary-light-7: #bed0f9;
-  --el-color-primary-light-8: #d3e0fb;
-  --el-color-primary-light-9: #e9effd;
-  --el-color-primary-dark-2: #1e4fbc;
-
-  --el-color-success: #16a34a;
-  --el-color-success-light-3: #5cbf80;
-  --el-color-success-light-5: #8bd1a5;
-  --el-color-success-light-7: #b9e3c9;
-  --el-color-success-light-8: #d0eddb;
-  --el-color-success-light-9: #e8f6ed;
-  --el-color-success-dark-2: #12823b;
-
-  --el-color-warning: #d97706;
-  --el-color-warning-light-3: #e4a051;
-  --el-color-warning-light-5: #ecbb83;
-  --el-color-warning-light-7: #f4d6b4;
-  --el-color-warning-light-8: #f7e4cd;
-  --el-color-warning-light-9: #fbf1e6;
-  --el-color-warning-dark-2: #ae5f05;
-
-  --el-color-danger: #dc2626;
-  --el-color-danger-light-3: #e76767;
-  --el-color-danger-light-5: #ee9393;
-  --el-color-danger-light-7: #f5bebe;
-  --el-color-danger-light-8: #f8d4d4;
-  --el-color-danger-light-9: #fce9e9;
-  --el-color-danger-dark-2: #b01e1e;
-
-  --el-color-info: #64748b;
-  --el-color-info-light-3: #939eae;
-  --el-color-info-light-5: #b2bac5;
-  --el-color-info-light-7: #d1d5dc;
-  --el-color-info-light-8: #e0e3e8;
-  --el-color-info-light-9: #f0f1f3;
-  --el-color-info-dark-2: #505d6f;
-
-  --el-text-color-primary: #0f172a;
-  --el-text-color-regular: #475569;
-  --el-text-color-secondary: #64748b;
-  --el-text-color-placeholder: #94a3b8;
-  --el-border-color: #e2e8f0;
-  --el-border-color-light: #e8edf3;
-  --el-border-color-lighter: #eef2f7;
-  --el-border-radius-base: 6px;
-  --el-font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', system-ui, -apple-system, sans-serif;
-  --el-font-size-base: 14px;
-  --el-bg-color-page: #f6f8fb;
-}
 
 * {
   box-sizing: border-box;
@@ -131,27 +26,28 @@ body,
 }
 
 body {
-  font-family: var(--el-font-family);
-  font-size: var(--apqp-font-base);
-  color: var(--apqp-text);
-  background: var(--apqp-bg);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+  background: var(--color-bg-page);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* 数字统一等宽对齐：表格里的 S/O/D、Cpk、尺寸读数不再上下参差 */
 .el-table,
-.handsontable,
 .stat-value,
 .metric,
 .pct-value,
-.el-descriptions__content {
+.el-descriptions__content,
+.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
 /* --------------------------------------------------------- 页面骨架 */
 
 .page {
-  padding: 20px 24px 32px;
+  padding: var(--space-6) var(--space-7) var(--space-8);
   max-width: 1600px;
   margin: 0 auto;
 }
@@ -163,7 +59,7 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--apqp-space-3);
-  margin-bottom: var(--apqp-space-4);
+  margin-bottom: var(--space-5);
 }
 
 .page-head-main {
@@ -314,10 +210,10 @@ body {
 
 .stat-value {
   margin-top: 6px;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--apqp-text);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-primary);
 }
 
 .stat-value.is-primary { color: var(--apqp-primary); }
@@ -343,11 +239,6 @@ body {
   font-size: var(--apqp-font-sm);
 }
 
-.num {
-  font-family: var(--apqp-font-number);
-  font-variant-numeric: tabular-nums;
-}
-
 .text-danger { color: var(--apqp-danger); }
 .text-success { color: var(--apqp-success); }
 .text-warning { color: var(--apqp-warning); }
@@ -359,61 +250,111 @@ body {
 
 /* --------------------------------------------------------- 组件微调 */
 
-.el-button {
-  font-weight: 500;
+/* Element Plus 的全局变量已在 element-plus.scss 统一映射；
+ * 这里只保留无法通过变量表达的布局级微调。
+ */
+
+/* --------------------------------------------------------- 弹性文本与数字 */
+
+/* 数据列、零件号、SPC/FMEA 读数：等宽数字，避免横向跳动 */
+.num,
+.mono-num {
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.el-card {
-  --el-card-border-radius: var(--apqp-radius);
+/* 单行截断：flex/grid 子项必须同时加 min-width: 0 */
+.text-truncate,
+.status-badge__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.el-table {
-  --el-table-header-bg-color: var(--apqp-bg-subtle);
-  --el-table-header-text-color: var(--apqp-text-secondary);
-  --el-table-border-color: var(--apqp-border);
-  font-size: var(--apqp-font-sm);
+/* 两行截断：只用于说明性文字，不用于操作、错误或安全信息 */
+.text-clamp-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.el-table th.el-table__cell {
-  font-weight: 600;
+/* 长零件号 / 批次号 / URL：允许任意位置换行，不要用 word-break: break-all */
+.text-wrap-anywhere {
+  overflow-wrap: anywhere;
 }
 
-.el-tag {
-  font-weight: 500;
+.text-nowrap {
+  white-space: nowrap;
 }
 
-.el-dialog {
-  border-radius: var(--apqp-radius-lg);
+.min-w-0 {
+  min-width: 0;
 }
 
-.el-dialog__title {
-  font-size: var(--apqp-font-lg);
-  font-weight: 600;
+/* 数值列右对齐 + 等宽，表头仍按普通文本对齐 */
+.num-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 键盘焦点：Element Plus 默认只给部分控件描边，这里补全 */
-:focus-visible {
-  outline: 2px solid var(--apqp-primary);
-  outline-offset: 2px;
+/* 状态徽标：圆点 + 文本 + 颜色三重编码，禁止只靠颜色表达状态 */
+/* 通过 --badge-* 自定义业务色，避免为每个业务状态新增一个类 */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--badge-border, var(--color-border));
+  border-radius: var(--radius-xs);
+  color: var(--badge-color, var(--color-text-secondary));
+  background: var(--badge-bg, var(--color-bg-subtle));
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
 }
 
-/* Handsontable 在暗色/缩放容器内的基础排版 */
-.handsontable td,
-.handsontable th {
-  font-size: var(--apqp-font-sm);
+.status-badge::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-/* Handsontable 18 的主题色走 --ht-* 变量，与全站主色对齐 */
-.quality-sheet {
-  --ht-accent-color: var(--apqp-primary);
-  --ht-background-color: var(--apqp-card);
-  --ht-border-color: var(--apqp-border);
-  --ht-foreground-color: var(--apqp-text);
-  --ht-foreground-secondary-color: var(--apqp-text-secondary);
-  --ht-header-background-color: var(--apqp-bg-subtle);
-  --ht-header-foreground-color: var(--apqp-text-secondary);
-  --ht-cell-selection-background-color: var(--apqp-primary-soft);
-  --ht-cell-selection-border-color: var(--apqp-primary);
+.status-badge.is-success {
+  --badge-color: var(--color-status-success);
+  --badge-bg: var(--color-status-success-soft);
+  --badge-border: var(--color-status-success-border);
+}
+
+.status-badge.is-warning {
+  --badge-color: var(--color-status-warning);
+  --badge-bg: var(--color-status-warning-soft);
+  --badge-border: var(--color-status-warning-border);
+}
+
+.status-badge.is-danger {
+  --badge-color: var(--color-status-danger);
+  --badge-bg: var(--color-status-danger-soft);
+  --badge-border: var(--color-status-danger-border);
+}
+
+.status-badge.is-info {
+  --badge-color: var(--color-status-info);
+  --badge-bg: var(--color-status-info-soft);
+  --badge-border: var(--color-status-info-border);
+}
+
+/* 质量数据表：字号走紧凑档，列宽由业务页面控制 */
+.quality-sheet .el-table {
+  font-size: var(--font-size-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -492,8 +433,7 @@ body {
   }
 
   /* 宽表：横向纸张下用 9pt，避免列被裁 */
-  .print-landscape .el-table,
-  .print-landscape .handsontable {
+  .print-landscape .el-table {
     font-size: 9pt;
   }
 
