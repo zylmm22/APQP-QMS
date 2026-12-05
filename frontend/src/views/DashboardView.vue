@@ -123,10 +123,11 @@ const todos = computed(() => {
   return items
 })
 
-const phaseStatus = (status: string): UiTagType => {
-  if (status === '已完成') return 'success'
-  if (status === '进行中') return 'primary'
-  return 'info'
+/** 阶段状态用 .status-badge：颜色 + 圆点 + 文本三重编码 */
+const phaseBadge = (status: string): string => {
+  if (status === '已完成') return 'is-success'
+  if (status === '进行中') return 'is-primary'
+  return 'is-info'
 }
 
 const cpkTone = (item: SpcSummaryItem): UiTagType => {
@@ -262,9 +263,9 @@ watch(() => projectStore.currentId, load)
                            :status="stage.status === '已完成' ? 'success' : undefined" />
             </span>
             <span class="phase-count num">{{ stage.approvedCount }}/{{ stage.totalCount }}</span>
-            <el-tag :type="phaseStatus(stage.status)" size="small" effect="plain">
-              {{ stage.status }}
-            </el-tag>
+            <span class="status-badge" :class="phaseBadge(stage.status)">
+              <span class="status-badge__text">{{ stage.status }}</span>
+            </span>
           </button>
         </div>
       </div>
@@ -290,9 +291,9 @@ watch(() => projectStore.currentId, load)
 
         <div v-if="ppap" class="gate-strip">
           <span class="card-hint">PPAP 门禁</span>
-          <el-tag :type="ppap.unlocked ? 'success' : 'warning'" size="small">
-            {{ ppap.unlocked ? '已解锁' : '未解锁' }}
-          </el-tag>
+          <span class="status-badge" :class="ppap.unlocked ? 'is-success' : 'is-warning'">
+            <span class="status-badge__text">{{ ppap.unlocked ? '已解锁' : '未解锁' }}</span>
+          </span>
         </div>
       </div>
     </div>
@@ -309,9 +310,12 @@ watch(() => projectStore.currentId, load)
         <el-table-column prop="code" label="编号" width="120" />
         <el-table-column prop="name" label="监控项" min-width="160" show-overflow-tooltip />
         <el-table-column prop="chartType" label="控制图" width="100" />
-        <el-table-column label="Cpk" width="100" align="center">
+        <el-table-column label="Cpk" width="100" align="right">
           <template #default="{ row }">
-            <el-tag :type="cpkTone(row)" size="small" effect="plain">{{ row.cpk ?? '—' }}</el-tag>
+            <span class="num" :class="cpkTone(row) === 'success' ? 'text-success'
+              : cpkTone(row) === 'danger' ? 'text-danger' : 'muted'">
+              {{ row.cpk ?? '—' }}
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="判异" width="90" align="center">
@@ -326,29 +330,30 @@ watch(() => projectStore.currentId, load)
 </template>
 
 <style scoped lang="scss">
+/* KPI 数值：大号等宽数字，单位降一档，避免数字随刷新左右跳 */
 .unit {
   margin-left: 2px;
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--apqp-text-muted);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-tertiary);
 }
 
 .unit-sm {
-  margin-left: 6px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--apqp-text-muted);
+  margin-left: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-tertiary);
 }
 
 .stat-bar {
-  margin: 10px 0 6px;
+  margin: var(--space-4) 0 var(--space-3);
 }
 
 .dash-cols {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--apqp-space-4);
-  margin-top: var(--apqp-space-4);
+  gap: var(--space-5);
+  margin-top: var(--space-5);
 }
 
 @media (max-width: 1100px) {
@@ -361,58 +366,64 @@ watch(() => projectStore.currentId, load)
 .phase-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .phase-row {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) 56px auto;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-5);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .phase-row:hover {
-  background: var(--apqp-bg-subtle);
-  border-color: var(--apqp-border);
+  background: var(--color-bg-subtle);
+  border-color: var(--color-border);
+}
+
+.phase-row:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
 }
 
 .phase-row.is-current {
-  background: var(--apqp-primary-soft);
-  border-color: var(--apqp-primary-border);
+  background: var(--color-action-primary-soft);
+  border-color: var(--color-action-primary-border);
 }
 
 .phase-no {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--apqp-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-action-primary);
 }
 
 .phase-main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .phase-name {
-  font-size: 13px;
-  color: var(--apqp-text);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .phase-count {
-  font-size: 12px;
-  color: var(--apqp-text-muted);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
   text-align: right;
 }
 
@@ -426,21 +437,26 @@ watch(() => projectStore.currentId, load)
 .todo-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-4);
   width: 100%;
-  padding: 9px 10px;
+  padding: var(--space-3) var(--space-4);
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .todo-item:hover {
-  background: var(--apqp-bg-subtle);
+  background: var(--color-bg-subtle);
+}
+
+.todo-item:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
 }
 
 .todo-dot {
@@ -450,27 +466,30 @@ watch(() => projectStore.currentId, load)
   border-radius: 50%;
 }
 
-.todo-dot.is-danger { background: var(--apqp-danger); }
-.todo-dot.is-warning { background: var(--apqp-warning); }
-.todo-dot.is-info { background: var(--apqp-info); }
+.todo-dot.is-danger { background: var(--color-status-danger); }
+.todo-dot.is-warning { background: var(--color-status-warning); }
+.todo-dot.is-info { background: var(--color-status-info); }
 
 .todo-text {
   flex: 1;
   min-width: 0;
-  color: var(--apqp-text-secondary);
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .todo-arrow {
-  color: var(--apqp-text-placeholder);
+  color: var(--color-text-placeholder);
 }
 
 .gate-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--apqp-border);
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
 }
 </style>

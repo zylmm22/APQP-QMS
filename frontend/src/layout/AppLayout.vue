@@ -186,7 +186,8 @@ onBeforeUnmount(() => {
 
 <template>
   <el-container class="layout">
-    <el-aside :width="asideCollapsed ? '64px' : '228px'" class="aside">
+    <el-aside :width="asideCollapsed ? 'var(--sidebar-width-collapsed)' : 'var(--sidebar-width)'"
+              class="aside">
       <button v-if="!narrow" type="button" class="aside-toggle"
               :title="asideCollapsed ? '展开导航' : '收起导航'"
               :aria-label="asideCollapsed ? '展开导航' : '收起导航'"
@@ -198,9 +199,10 @@ onBeforeUnmount(() => {
         <span v-if="!asideCollapsed" class="brand-sub">先期产品质量策划</span>
       </div>
       <el-scrollbar class="menu-scroll">
+        <!-- 颜色不写在 props 上：Element Plus 会用内联样式覆盖 CSS 变量，
+             这里交给 element-plus.scss 的 --el-menu-* 映射，主题改动只改一处。 -->
         <el-menu :default-active="activeMenu" router class="menu" :collapse="asideCollapsed"
-                 :collapse-transition="false" background-color="#0f172a"
-                 text-color="#cbd5e1" active-text-color="#ffffff">
+                 :collapse-transition="false">
           <el-menu-item index="/dashboard">
             <el-icon><DataAnalysis /></el-icon>
             <span>工作台</span>
@@ -319,7 +321,7 @@ onBeforeUnmount(() => {
     </el-aside>
 
     <el-container class="body">
-      <el-header class="header">
+      <el-header height="var(--header-height)" class="header">
         <div class="header-left">
           <el-breadcrumb separator="/">
             <el-breadcrumb-item v-for="(crumb, index) in crumbs" :key="crumb">
@@ -427,56 +429,65 @@ onBeforeUnmount(() => {
   flex-direction: column;
   /* el-aside 默认 overflow: auto，会裁掉骑在侧栏右边界上的折叠按钮 */
   overflow: visible;
-  background: var(--apqp-sidebar);
+  background: var(--color-bg-sidebar);
+  border-right: 1px solid var(--color-border-sidebar);
 }
 
 .aside-toggle {
   position: absolute;
   z-index: 4;
-  top: 24px;
+  top: var(--space-5);
   right: -12px;
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px solid #334155;
+  border: 1px solid var(--color-border-sidebar-strong);
   border-radius: 50%;
-  color: #cbd5e1;
-  background: #1e293b;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.3);
+  color: var(--color-text-sidebar);
+  background: var(--color-bg-sidebar-hover);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 
   &:hover {
-    color: #fff;
-    background: var(--apqp-sidebar-active);
+    color: var(--color-text-inverse);
+    background: var(--color-bg-sidebar-active);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
   }
 }
 
 .password-hint {
   margin: 0;
-  font-size: var(--apqp-font-xs);
-  line-height: 1.6;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+  color: var(--color-text-tertiary);
 }
 
 .brand {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 20px 20px 16px;
-  border-bottom: 1px solid var(--apqp-sidebar-divider);
+  gap: var(--space-1);
+  padding: var(--space-7) var(--space-7) var(--space-6);
+  border-bottom: 1px solid var(--color-border-sidebar);
 }
 
 .brand-mark {
-  color: #fff;
-  font-size: 19px;
-  font-weight: 700;
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
   letter-spacing: 3px;
 }
 
 .brand-sub {
-  color: var(--apqp-sidebar-text-muted);
-  font-size: 11px;
+  color: var(--color-text-sidebar-muted);
+  font-size: var(--font-size-2xs);
   letter-spacing: 0.5px;
 }
 
@@ -487,38 +498,48 @@ onBeforeUnmount(() => {
 
 .menu {
   border-right: none;
-  padding: 8px 0;
+  padding: var(--space-4) 0;
 }
 
 .menu-idx {
   display: inline-block;
   width: 22px;
-  font-family: var(--apqp-font-number);
-  font-size: 11px;
-  color: var(--apqp-sidebar-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-sidebar-muted);
 }
 
 :deep(.el-menu-item),
 :deep(.el-sub-menu__title) {
-  height: 40px;
-  line-height: 40px;
-  margin: 2px 8px;
-  border-radius: 6px;
-  font-size: 13px;
+  height: var(--el-menu-item-height);
+  line-height: var(--el-menu-item-height);
+  margin: var(--space-1) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 :deep(.el-menu-item:hover),
 :deep(.el-sub-menu__title:hover) {
-  background: var(--apqp-sidebar-hover) !important;
+  background: var(--color-bg-sidebar-hover) !important;
 }
 
 :deep(.el-menu-item.is-active) {
-  background: var(--apqp-sidebar-active) !important;
-  color: #fff;
+  background: var(--color-bg-sidebar-active) !important;
+  color: var(--color-text-inverse);
+  font-weight: var(--font-weight-medium);
 }
 
 :deep(.el-menu-item.is-active .menu-idx) {
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--color-text-inverse);
+  opacity: 0.75;
+}
+
+/* 折叠态只留图标，键盘焦点仍然可见 */
+:deep(.el-menu-item:focus-visible),
+:deep(.el-sub-menu__title:focus-visible) {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
 }
 
 :deep(.el-sub-menu .el-menu) {
@@ -537,18 +558,19 @@ onBeforeUnmount(() => {
 .aside-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--apqp-sidebar-divider);
-  color: var(--apqp-sidebar-text-muted);
-  font-size: 11px;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-7);
+  border-top: 1px solid var(--color-border-sidebar);
+  color: var(--color-text-sidebar-muted);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #22c55e;
+  background: var(--color-status-online);
 }
 
 /* ------------------------------------------------------------ 顶栏 */
@@ -561,66 +583,83 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  height: 56px;
-  padding: 0 20px;
-  background: #fff;
-  border-bottom: 1px solid var(--apqp-border);
+  gap: var(--space-6);
+  height: var(--header-height);
+  padding: 0 var(--space-7);
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .header-left {
   min-width: 0;
 }
 
+:deep(.el-breadcrumb) {
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
 :deep(.el-breadcrumb__inner) {
-  color: var(--apqp-text-muted);
-  font-weight: 400;
+  color: var(--color-text-tertiary);
+  font-weight: var(--font-weight-regular);
+}
+
+:deep(.el-breadcrumb__separator) {
+  color: var(--color-text-placeholder);
+  margin: 0 var(--space-2);
 }
 
 .crumb-current {
-  color: var(--apqp-text);
-  font-weight: 600;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-5);
 }
 
 .header-divider {
   width: 1px;
   height: 20px;
-  background: var(--apqp-border);
+  background: var(--color-border);
 }
 
 .project-picker,
 .user-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-family: inherit;
-  font-size: 13px;
-  color: var(--apqp-text-secondary);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .project-picker:hover,
 .user-chip:hover {
-  background: var(--apqp-bg-subtle);
-  border-color: var(--apqp-border);
+  background: var(--color-bg-subtle);
+  border-color: var(--color-border);
+}
+
+.project-picker:focus-visible,
+.user-chip:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
 }
 
 .project-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--apqp-primary);
+  background: var(--color-action-primary);
 }
 
 .project-name {
@@ -628,13 +667,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
-  color: var(--apqp-text);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
 }
 
 .project-caret {
-  color: var(--apqp-text-placeholder);
-  font-size: 12px;
+  color: var(--color-text-placeholder);
+  font-size: var(--font-size-xs);
 }
 
 .avatar {
@@ -643,32 +682,33 @@ onBeforeUnmount(() => {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--apqp-primary-soft);
-  color: var(--apqp-primary);
-  font-size: 13px;
-  font-weight: 600;
+  background: var(--color-action-primary-soft);
+  color: var(--color-action-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 .user-meta {
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
+  line-height: var(--line-height-tight);
   text-align: left;
 }
 
 .user-name {
-  font-weight: 500;
-  color: var(--apqp-text);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
 }
 
 .user-dept {
-  font-size: 11px;
-  color: var(--apqp-text-muted);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-tertiary);
 }
 
+/* 内容区统一内边距 16 / 20 / 24；各页面的 .page 只保留宽度限制，不再叠加 padding */
 .main {
-  padding: 0;
-  background: var(--apqp-bg);
+  padding: var(--space-6) var(--space-7) var(--space-8);
+  background: var(--color-bg-page);
   overflow: auto;
 }
 
@@ -676,27 +716,27 @@ onBeforeUnmount(() => {
 
 .brand.is-narrow {
   align-items: center;
-  padding: 20px 0 16px;
+  padding: var(--space-7) 0 var(--space-6);
 }
 
 .brand.is-narrow .brand-mark {
-  font-size: 17px;
+  font-size: var(--font-size-lg);
   letter-spacing: 0;
 }
 
 .aside-foot.is-narrow {
   justify-content: center;
-  padding: 12px 0;
+  padding: var(--space-5) 0;
 }
 
 :deep(.el-menu--collapse) {
-  width: 64px;
-  padding: 8px 0;
+  width: var(--sidebar-width-collapsed);
+  padding: var(--space-4) 0;
 }
 
 :deep(.el-menu--collapse .el-menu-item),
 :deep(.el-menu--collapse .el-sub-menu__title) {
-  margin: 2px 8px;
+  margin: var(--space-1) var(--space-4);
   padding: 0 !important;
   justify-content: center;
 }
@@ -708,7 +748,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 900px) {
   .header {
-    padding: 0 12px;
+    padding: 0 var(--space-5);
   }
 
   .header-left {
@@ -723,8 +763,8 @@ onBeforeUnmount(() => {
     max-width: 42vw;
   }
 
-  .page {
-    padding: 14px 14px 24px;
+  .main {
+    padding: var(--space-5) var(--space-5) var(--space-8);
   }
 }
 </style>
@@ -736,33 +776,34 @@ onBeforeUnmount(() => {
 .project-menu .el-dropdown-menu__item {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 8px 16px;
-  font-size: 13px;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--font-size-sm);
 }
 
 .project-menu .pm-code {
   flex: none;
-  font-family: var(--apqp-font-number);
-  font-size: 12px;
-  color: var(--apqp-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .project-menu .pm-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--apqp-text);
+  color: var(--color-text-primary);
 }
 
 .project-menu .el-dropdown-menu__item.is-current {
-  background: var(--apqp-primary-soft);
-  color: var(--apqp-primary);
+  background: var(--color-action-primary-soft);
+  color: var(--color-action-primary);
 }
 
 .project-menu .el-dropdown-menu__item.is-current .pm-code,
 .project-menu .el-dropdown-menu__item.is-current .pm-name {
-  color: var(--apqp-primary);
-  font-weight: 600;
+  color: var(--color-action-primary);
+  font-weight: var(--font-weight-semibold);
 }
 </style>

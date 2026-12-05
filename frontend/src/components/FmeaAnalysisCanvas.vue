@@ -8,6 +8,7 @@ import {
   type FmeaRadialNodeKind,
   type RadialAction,
 } from '@/utils/fmeaRadial'
+import { token } from '@/utils/cssVar'
 
 const props = withDefaults(defineProps<{
   structures: FmeaStructure[]
@@ -668,7 +669,7 @@ const layout = computed<LayoutBag>(() => {
     bag.edges.push({
       id: `${root.id}<-${upstreamPositioned.id}`,
       path: `M ${upStartX} ${upStartY} H ${(upStartX + root.x) / 2} V ${upEndY} H ${root.x}`,
-      color: '#9cb8d4',
+      color: token('--color-node-structure-edge'),
       targetKind: 'structure',
       targetId: root.id,
     })
@@ -747,18 +748,19 @@ const canvasBounds = computed(() => {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 })
 
+/** 连线颜色跟着节点类型走，取语义令牌；token() 内部缓存，不会为每条边算一次样式 */
 function edgeColor(kind: NodeKind): string {
-  const colors: Record<NodeKind, string> = {
-    structure: '#85aee0',
-    function: '#acd29e',
-    characteristic: '#a9c9ec',
-    failureMode: '#e7a1a1',
-    failureEffect: '#e8a8d2',
-    failureCause: '#edbf8e',
-    preventionControl: '#b7b2ec',
-    detectionControl: '#9bbbe9',
+  const nameByKind: Record<NodeKind, string> = {
+    structure: '--color-node-structure-edge',
+    function: '--color-node-function-edge',
+    characteristic: '--color-node-characteristic-edge',
+    failureMode: '--color-node-failure-mode-edge',
+    failureEffect: '--color-node-failure-effect-edge',
+    failureCause: '--color-node-failure-cause-edge',
+    preventionControl: '--color-node-prevention-edge',
+    detectionControl: '--color-node-detection-edge',
   }
-  return colors[kind]
+  return token(nameByKind[kind], token('--color-border-strong'))
 }
 
 const canvasTransform = computed(() =>
@@ -1197,24 +1199,30 @@ async function exportImage() {
   background.setAttribute('y', String(bounds.y))
   background.setAttribute('width', String(width))
   background.setAttribute('height', String(height))
-  background.setAttribute('fill', '#ffffff')
+  background.setAttribute('fill', token('--color-bg-surface', '#ffffff'))
+  // 导出的 SVG 脱离页面，读不到 CSS 变量，这里把令牌解析成具体色值再写进去
+  const surface = token('--color-bg-surface', '#ffffff')
+  const inverse = token('--color-text-inverse', '#ffffff')
   const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
   style.textContent = `
     .tree-node text{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
     .edges path{fill:none;stroke-width:1.6}
-    .structure-shape{fill:#f0f5fa;stroke:#9cb8d4;stroke-width:1}
-    .structure-shape.root{fill:#5b7a99;stroke:#3e5871;stroke-width:1.4}
-    .selection-halo{fill:rgba(91,122,153,.05);stroke:#5b7a99;stroke-width:1.5}
-    .tree-node line{stroke:#7fa6d7;stroke-width:1.3}
-    .toggle-dot{fill:#fff;stroke:#8aafe0;stroke-width:1.5}
-    .node-text{dominant-baseline:middle;font-size:12px;fill:#334155}
-    .node-text.structure{fill:#355a7d;font-size:13px}
-    .node-text.function{fill:#389e0d}.node-text.characteristic{fill:#5b9bd5}
-    .root-text{fill:#fff;font-size:15px;font-weight:600}
-    .node-text.failureMode{fill:#e53935;font-weight:400}.node-text.failureEffect{fill:#d4519f}
-    .node-text.failureCause{fill:#d98237}.node-text.preventionControl{fill:#7263c7}
-    .node-text.detectionControl{fill:#4b74b6}.type-badge{fill:#fff;stroke:#94a3b8;stroke-width:1.2}
-    .badge-text{font-family:Arial,sans-serif;font-size:9px;font-weight:700;fill:#64748b}
+    .structure-shape{fill:${token('--color-node-structure-fill')};stroke:${token('--color-node-structure-stroke')};stroke-width:1}
+    .structure-shape.root{fill:${token('--color-node-structure-root')};stroke:${token('--color-node-structure-root-stroke')};stroke-width:1.4}
+    .selection-halo{fill:${token('--color-action-primary-soft')};stroke:${token('--color-node-structure')};stroke-width:1.5}
+    .tree-node line{stroke:${token('--color-node-structure-edge')};stroke-width:1.3}
+    .toggle-dot{fill:${surface};stroke:${token('--color-action-primary-border')};stroke-width:1.5}
+    .node-text{dominant-baseline:middle;font-size:12px;fill:${token('--color-text-secondary')}}
+    .node-text.structure{fill:${token('--color-node-structure')};font-size:13px}
+    .node-text.function{fill:${token('--color-node-function')}}.node-text.characteristic{fill:${token('--color-node-characteristic')}}
+    .root-text{fill:${inverse};font-size:15px;font-weight:600}
+    .node-text.failureMode{fill:${token('--color-node-failure-mode')};font-weight:400}
+    .node-text.failureEffect{fill:${token('--color-node-failure-effect')}}
+    .node-text.failureCause{fill:${token('--color-node-failure-cause')}}
+    .node-text.preventionControl{fill:${token('--color-node-prevention')}}
+    .node-text.detectionControl{fill:${token('--color-node-detection')}}
+    .type-badge{fill:${surface};stroke:${token('--color-border-strong')};stroke-width:1.2}
+    .badge-text{font-family:Arial,sans-serif;font-size:9px;font-weight:700;fill:${token('--color-text-tertiary')}}
   `
   svg.appendChild(background)
   svg.appendChild(style)
@@ -1481,9 +1489,9 @@ defineExpose({
   height: calc(100vh - 210px);
   min-height: 570px;
   overflow: hidden;
-  border: 1px solid var(--apqp-border);
-  border-radius: var(--apqp-radius);
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
   cursor: grab;
 
   &.is-panning {
@@ -1510,24 +1518,24 @@ defineExpose({
 }
 
 .structure-shape {
-  fill: #f0f5fa;
-  stroke: #9cb8d4;
+  fill: var(--color-node-structure-fill);
+  stroke: var(--color-node-structure-stroke);
   stroke-width: 1;
 
   &.root {
-    fill: #5b7a99;
-    stroke: #3e5871;
+    fill: var(--color-node-structure-root);
+    stroke: var(--color-node-structure-root-stroke);
     stroke-width: 1.4;
   }
 }
 
 .tree-node.is-selected .structure-shape:not(.root) {
-  stroke: #4b6478;
+  stroke: var(--color-node-structure);
   stroke-width: 2;
 }
 
 .tree-node.is-selected .structure-shape.root {
-  stroke: #2f4858;
+  stroke: var(--color-text-primary);
   stroke-width: 2.5;
 }
 
@@ -1537,26 +1545,26 @@ defineExpose({
 
 .tree-node.is-focus .structure-shape,
 .focus-shape {
-  fill: #26384a;
-  stroke: #122434;
+  fill: var(--color-bg-inverse);
+  stroke: var(--color-text-primary);
   stroke-width: 2.4;
 }
 
 .node-text[data-focus="true"],
 .node-text.focus-text {
-  fill: #fff !important;
+  fill: var(--color-text-inverse) !important;
   font-weight: 700;
 }
 
 .selection-halo {
-  fill: rgba(91, 122, 153, 0.05);
-  stroke: #5b7a99;
+  fill: var(--color-action-primary-soft);
+  stroke: var(--color-node-structure);
   stroke-width: 1.5;
 }
 
 .toggle-dot {
-  fill: #fff;
-  stroke: #8aafe0;
+  fill: var(--color-bg-surface);
+  stroke: var(--color-action-primary-border);
   stroke-width: 1.5;
 
   &.large {
@@ -1569,95 +1577,96 @@ defineExpose({
 }
 
 .tree-node line {
-  stroke: #7fa6d7;
+  stroke: var(--color-node-structure-edge);
   stroke-width: 1.3;
   pointer-events: none;
 }
 
 .node-text {
   dominant-baseline: middle;
-  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 12px;
-  fill: #334155;
+  fill: var(--color-text-secondary);
 
   &.structure {
-    fill: #355a7d;
+    fill: var(--color-node-structure);
     font-size: 13px;
   }
 
   &.function {
-    fill: #389e0d;
+    fill: var(--color-node-function);
   }
 
   &.characteristic {
-    fill: #5b9bd5;
+    fill: var(--color-node-characteristic);
   }
 
   &.failureMode {
-    fill: #e53935;
+    fill: var(--color-node-failure-mode);
     font-weight: 400;
   }
 
   &.failureEffect {
-    fill: #d4519f;
+    fill: var(--color-node-failure-effect);
   }
 
   &.failureCause {
-    fill: #d98237;
+    fill: var(--color-node-failure-cause);
   }
 
   &.preventionControl {
-    fill: #7263c7;
+    fill: var(--color-node-prevention);
   }
 
   &.detectionControl {
-    fill: #4b74b6;
+    fill: var(--color-node-detection);
   }
 }
 
 .root-text {
-  fill: #fff;
+  fill: var(--color-text-inverse);
   font-size: 15px;
   font-weight: 600;
 }
 
 .type-badge {
-  fill: #fff;
-  stroke: #94a3b8;
+  fill: var(--color-bg-surface);
+  stroke: var(--color-border-strong);
   stroke-width: 1.2;
 
-  &.failureMode { stroke: #64748b; }
-  &.failureEffect { stroke: #d4519f; }
-  &.failureCause { stroke: #d98237; }
-  &.preventionControl { stroke: #7263c7; }
-  &.detectionControl { stroke: #4b74b6; }
+  &.failureMode { stroke: var(--color-node-failure-mode); }
+  &.failureEffect { stroke: var(--color-node-failure-effect); }
+  &.failureCause { stroke: var(--color-node-failure-cause); }
+  &.preventionControl { stroke: var(--color-node-prevention); }
+  &.detectionControl { stroke: var(--color-node-detection); }
 }
 
 .badge-text {
-  fill: #64748b;
-  font-family: Arial, sans-serif;
+  fill: var(--color-text-tertiary);
+  font-family: var(--font-family-mono);
   font-size: 9px;
   font-weight: 700;
 
-  &.failureEffect { fill: #d4519f; }
-  &.failureCause { fill: #d98237; }
-  &.preventionControl { fill: #7263c7; }
-  &.detectionControl { fill: #4b74b6; }
+  &.failureEffect { fill: var(--color-node-failure-effect); }
+  &.failureCause { fill: var(--color-node-failure-cause); }
+  &.preventionControl { fill: var(--color-node-prevention); }
+  &.detectionControl { fill: var(--color-node-detection); }
 }
 
 .tree-legend {
   position: absolute;
-  top: 10px;
-  left: 12px;
+  top: var(--space-4);
+  left: var(--space-5);
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 5px 9px;
-  border: 1px solid var(--apqp-border);
-  border-radius: 4px;
-  color: var(--apqp-text-muted);
-  background: rgba(255, 255, 255, 0.92);
-  font-size: 10px;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-tertiary);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-xs);
+  font-size: var(--font-size-2xs);
 
   &.has-focus {
     top: 52px;
@@ -1666,163 +1675,189 @@ defineExpose({
   span {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-2);
   }
 
   .line {
     display: inline-block;
     width: 16px;
     height: 2px;
-    background: #85aee0;
+    background: var(--color-node-structure-edge);
 
     &.function {
-      background: #acd29e;
+      background: var(--color-node-function-edge);
     }
 
     &.characteristic {
-      background: #a9c9ec;
+      background: var(--color-node-characteristic-edge);
     }
 
     &.failure-chain {
-      background: linear-gradient(90deg, #94a3b8, #e8a8d2, #edbf8e, #b7b2ec);
+      background: linear-gradient(
+        90deg,
+        var(--color-node-structure-edge),
+        var(--color-node-failure-effect-edge),
+        var(--color-node-failure-cause-edge),
+        var(--color-node-prevention-edge)
+      );
     }
   }
 }
 
+/* 聚焦提示条与缩放条统一 32px 控件高度，和 Element Plus 工具栏同一档 */
 .focus-bar {
   position: absolute;
-  top: 10px;
-  left: 12px;
+  top: var(--space-4);
+  left: var(--space-5);
   right: 180px;
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 32px;
-  padding: 4px 6px 4px 10px;
-  border: 1px solid #bfd0df;
-  border-radius: 5px;
-  background: rgba(248, 251, 254, 0.96);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  gap: var(--space-5);
+  height: var(--control-height);
+  padding: 0 var(--space-2) 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-xs);
 
   .focus-breadcrumb {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-2);
     min-width: 0;
     overflow: hidden;
-    color: #52677a;
-    font-size: 11px;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
     white-space: nowrap;
 
     b {
       overflow: hidden;
       max-width: 180px;
-      font-weight: 500;
+      font-weight: var(--font-weight-medium);
       text-overflow: ellipsis;
     }
 
     i {
-      color: #9aacbb;
+      color: var(--color-text-placeholder);
       font-style: normal;
     }
   }
 
   button {
     flex: none;
-    padding: 4px 9px;
-    border: 1px solid #d97875;
-    border-radius: 4px;
-    color: #a9433f;
-    background: #fff;
-    font-size: 11px;
+    height: 28px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+    background: var(--color-bg-surface);
+    font-size: var(--font-size-xs);
     cursor: pointer;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+
+    &:hover {
+      border-color: var(--color-action-primary);
+      color: var(--color-action-primary);
+    }
   }
 }
 
 .zoom-toolbar {
   position: absolute;
-  right: 22px;
+  right: var(--space-7);
   bottom: 132px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 18px;
-  background: #e9918e;
-  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-md);
 
   button {
-    width: 34px;
-    height: 34px;
+    width: var(--control-height);
+    height: var(--control-height);
     border: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.45);
-    color: #fff;
+    border-bottom: 1px solid var(--color-border-subtle);
+    color: var(--color-text-secondary);
     background: transparent;
-    font-size: 17px;
+    font-size: var(--font-size-lg);
     cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
 
     &:last-child {
       border-bottom: 0;
     }
 
     &:hover {
-      background: rgba(255, 255, 255, 0.18);
+      background: var(--color-bg-subtle);
+      color: var(--color-text-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: -2px;
     }
   }
 }
 
 .minimap {
   position: absolute;
-  right: 22px;
-  bottom: 18px;
+  right: var(--space-7);
+  bottom: var(--space-6);
   width: 150px;
   height: 98px;
-  border: 1px solid var(--apqp-border);
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: var(--apqp-shadow);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
 
   path {
     fill: none;
-    stroke: #cbd5e1;
+    stroke: var(--color-border-strong);
     stroke-width: 0.7;
   }
 
   circle {
-    fill: #8aafe0;
+    fill: var(--color-node-structure-edge);
 
     &.function {
-      fill: #acd29e;
+      fill: var(--color-node-function-edge);
     }
 
     &.characteristic {
-      fill: #a9c9ec;
+      fill: var(--color-node-characteristic-edge);
     }
 
     &.failureMode {
-      fill: #94a3b8;
+      fill: var(--color-node-failure-mode-edge);
     }
 
     &.failureEffect {
-      fill: #e8a8d2;
+      fill: var(--color-node-failure-effect-edge);
     }
 
     &.failureCause {
-      fill: #edbf8e;
+      fill: var(--color-node-failure-cause-edge);
     }
 
     &.preventionControl {
-      fill: #b7b2ec;
+      fill: var(--color-node-prevention-edge);
     }
 
     &.detectionControl {
-      fill: #9bbbe9;
+      fill: var(--color-node-detection-edge);
     }
   }
 
   .viewport {
-    fill: rgba(239, 145, 142, 0.12);
-    stroke: #e26f6a;
+    fill: var(--color-action-primary-soft);
+    stroke: var(--color-action-primary);
     stroke-width: 1.4;
   }
 }
@@ -1830,6 +1865,6 @@ defineExpose({
 .canvas-empty {
   position: absolute;
   inset: 52px 0 0;
-  background: #fff;
+  background: var(--color-bg-surface);
 }
 </style>

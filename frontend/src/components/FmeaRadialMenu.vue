@@ -59,7 +59,8 @@ function run(action: RadialAction) {
       </button>
 
       <button v-for="item in RADIAL_ACTIONS" :key="item.action" type="button"
-              class="hotbox-action" :class="{ disabled: !enabled(item.action) }"
+              class="hotbox-action"
+              :class="{ disabled: !enabled(item.action), 'is-danger': item.action === 'delete' }"
               :disabled="!enabled(item.action)" :style="actionStyle(item.angle)"
               @click="run(item.action)">
         <span>{{ item.label }}</span>
@@ -87,7 +88,7 @@ function run(action: RadialAction) {
   position: absolute;
   inset: 0;
   z-index: 30;
-  background: rgba(15, 23, 42, 0.025);
+  background: var(--color-overlay-subtle);
 }
 
 .radial-hotbox {
@@ -102,9 +103,10 @@ function run(action: RadialAction) {
   left: -154px;
   width: 308px;
   height: 308px;
-  border: 26px solid rgba(120, 120, 120, 0.55);
+  border: 26px solid var(--color-border-strong);
   border-radius: 50%;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+  opacity: 0.55;
+  box-shadow: var(--shadow-lg);
   pointer-events: none;
 }
 
@@ -115,44 +117,53 @@ function run(action: RadialAction) {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid var(--color-border);
   font-family: inherit;
-  color: #222;
-  background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+  color: var(--color-text-primary);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-md);
   cursor: pointer;
-  transition: color 120ms ease, background 120ms ease, transform 120ms ease;
+  transition: color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 
   span {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
     line-height: 1.1;
   }
 
   small {
-    color: #888;
-    font-size: 10px;
+    color: var(--color-text-tertiary);
+    font-size: var(--font-size-2xs);
+    font-family: var(--font-family-mono);
     line-height: 1.1;
   }
 
   &:not(.disabled):hover {
-    border-color: transparent;
-    color: #fff;
-    background: #d97875;
+    border-color: var(--color-action-primary);
+    color: var(--color-text-inverse);
+    background: var(--color-action-primary);
 
     small {
-      color: rgba(255, 255, 255, 0.84);
+      color: var(--color-text-inverse);
+      opacity: 0.84;
     }
   }
 
+  &:not(.disabled):focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
+  }
+
   &.disabled {
-    color: #bdbdbd;
-    background: rgba(255, 255, 255, 0.78);
+    color: var(--color-text-disabled);
+    background: var(--color-bg-subtle);
     box-shadow: none;
     cursor: not-allowed;
 
     small {
-      color: #cfcfcf;
+      color: var(--color-text-disabled);
     }
   }
 }
@@ -166,17 +177,21 @@ function run(action: RadialAction) {
   gap: 2px;
   border: 0;
   border-radius: 50%;
-  color: #fff;
-  background: #d65b57;
-  transform: translate(-50%, -50%);
+  color: var(--color-text-inverse);
+  background: var(--color-action-primary);
 
   small {
-    color: rgba(255, 255, 255, 0.82);
+    color: var(--color-text-inverse);
+    opacity: 0.82;
   }
 
   &.disabled {
-    color: #e2e8f0;
-    background: #a7b1bd;
+    color: var(--color-text-disabled);
+    background: var(--color-bg-muted);
+
+    small {
+      color: var(--color-text-disabled);
+    }
   }
 }
 
@@ -190,14 +205,34 @@ function run(action: RadialAction) {
   border-radius: 50%;
 }
 
+/* 只有「删除」是破坏性操作，才用危险色；其余动作统一主色，避免整圈红灯 */
+.hotbox-action.is-danger:not(.disabled) {
+  color: var(--color-status-danger);
+
+  small {
+    color: var(--color-status-danger);
+    opacity: 0.75;
+  }
+
+  &:hover {
+    border-color: var(--color-status-danger);
+    background: var(--color-status-danger);
+
+    small {
+      color: var(--color-text-inverse);
+      opacity: 0.84;
+    }
+  }
+}
+
 .hotbox-pill {
   top: 177px;
   min-width: 124px;
-  height: 38px;
+  height: var(--control-height);
   flex-direction: row;
-  gap: 7px;
-  padding: 0 14px;
-  border-radius: 19px;
+  gap: var(--space-3);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-xl);
   transform: translate(-50%, -50%);
 
   &.function-network {
