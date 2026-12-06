@@ -11,7 +11,9 @@ server:
   port: ${SERVER_PORT:18081}
 spring:
   datasource:
-    driver-class-name: org.postgresql.Driver
+    # 不写 driver-class-name：默认 profile 就是 dev，测试只覆盖 url（jdbc:h2:mem:...），
+    # 显式指定 PostgreSQL 驱动会让测试报 "Driver ... claims to not accept jdbcUrl"。
+    # 留空时 Spring 按 url 自动推断，开发用 PostgreSQL、测试用 H2 都能工作。
     url: jdbc:postgresql://${DEV_DB_HOST:127.0.0.1}:${DEV_DB_PORT:5432}/${DEV_DB_NAME:apqp_dev}
     username: ${DEV_DB_USER:apqp_dev}
     password: ${DEV_DB_PASSWORD:apqp_dev}
