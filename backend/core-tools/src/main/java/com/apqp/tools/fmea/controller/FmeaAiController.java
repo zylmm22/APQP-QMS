@@ -5,6 +5,8 @@ import com.apqp.common.core.R;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
 import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
 import com.apqp.tools.fmea.dto.FmeaAiNodeDraft;
 import com.apqp.tools.fmea.dto.FmeaAiNodeRequest;
@@ -102,5 +104,19 @@ public class FmeaAiController {
                                                @RequestParam(defaultValue = "PFMEA") String type,
                                                @Valid @RequestBody FmeaAiProfileRequest request) {
         return R.ok(fmeaAiService.applyProfile(projectId, type, request));
+    }
+
+    /**
+     * 画布轻量菜单：一次调用完成“生成 + 事务写入”。
+     *
+     * <p>复用单类型节点 / 结构层 / 功能特性三套生成能力；写入语义由
+     * {@code applyAiInlineNodes} 保证空字段回填、否则复制新增行。</p>
+     */
+    @PostMapping("/inline")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiInlineResult> inline(@RequestParam Long projectId,
+                                        @RequestParam(defaultValue = "PFMEA") String type,
+                                        @Valid @RequestBody FmeaAiInlineRequest request) {
+        return R.ok(fmeaAiService.inline(projectId, type, request));
     }
 }

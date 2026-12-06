@@ -2,9 +2,14 @@ package com.apqp.tools.fmea.service;
 
 import com.apqp.common.exception.BizException;
 import com.apqp.tools.ai.AiVisionService;
+import com.apqp.tools.fmea.dto.FmeaAiCharacteristic;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineLayer;
+import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
+import com.apqp.tools.fmea.dto.FmeaAiInlineWriteResult;
 import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
 import com.apqp.tools.fmea.dto.FmeaAiNodeDraft;
 import com.apqp.tools.fmea.dto.FmeaAiNodeRequest;
@@ -364,6 +369,152 @@ public class FmeaAiService {
     public Map<String, Object> applyProfile(Long projectId, String type,
                                             FmeaAiProfileRequest request) {
         return fmeaService.applyAiProfile(projectId, type, request);
+    }
+
+    /**
+     * 画布轻量菜单：生成 + 写入一次完成。
+     *
+     * <p>复用单类型节点 / 结构层 / 功能特性三层已有的生成能力；只有写入
+     * 交给 {@link FmeaService#applyAiInlineNodes}，由它实现“空字段回填、
+     * 否则复制失效链新增行”的语义。</p>
+     */
+    public FmeaAiInlineResult inline(Long projectId, String type, FmeaAiInlineRequest request) {
+        Context context = requireContext(projectId, type, request.structureId());
+        return switch (request.layer()) {
+            case STRUCTURE, PROCESS_STEP, WORK_ELEMENT ->
+                    inlineStructures(context, request.layer());
+            case FUNCTION -> inlineFunction(context);
+            case CHARACTERISTIC -> inlineCharacteristics(context);
+            case FAILURE, CAUSE, EFFECT, PREVENTION, DETECTION ->
+                    inlineNodes(context, request);
+        };
+    }
+
+    private FmeaAiInlineResult inlineStructures(Context context, FmeaAiInlineLayer layer) {
+        String kind = switch (layer) {
+            case STRUCTURE -> "structureChild";
+            case PROCESS_STEP -> "processStep";
+            case WORK_ELEMENT -> "workElement";
+            default -> throw new BizException("不是结构层生成类型");
+        };
+        FmeaAiStructureDraft draft = inferStructures(context.header().getProjectId(),
+                context.header().getFmeaType(),
+                new FmeaAiStructureRequest(context.focus().getId(), kind));
+        List<FmeaAiStructureApplyRequest.Item> items = draft.candidates().stream()
+                .map(candidate -> new FmeaAiStructureApplyRequest.Item(
+                        candidate.name(), candidate.category()))
+                .toList();
+        Map<String, Object> write = fmeaService.applyAiStructures(
+                context.header().getProjectId(), context.header().getFmeaType(),
+                new FmeaAiStructureApplyRequest(context.focus().getId(), items));
+        return new FmeaAiInlineResult(layer, intValue(write, "created"), 0,
+                intValue(write, "skipped"), longList(write, "nodeIds"), null, null, null,
+                draft.candidates().stream().map(FmeaAiStructureDraft.Candidate::name).toList(),
+                draft.warnings(), draft.model());
+    }
+
+    private FmeaAiInlineResult inlineFunction(Context context) {
+        FmeaAiFunctionDraft draft = inferFunctions(context.header().getProjectId(),
+                context.header().getFmeaType(), context.focus().getId());
+        FmeaAiFunctionDraft.FunctionCandidate first = draft.functions().getFirst();
+        Map<String, Object> write = fmeaService.applyAiProfile(
+                context.header().getProjectId(), context.header().getFmeaType(),
+                new FmeaAiProfileRequest(context.focus().getId(), first.functionDesc(),
+                        first.functionCategory(), first.requirement(), List.of()));
+        boolean applied = Boolean.TRUE.equals(write.get("functionApplied"));
+        List<String> messages = new ArrayList<>(draft.warnings());
+        if (draft.functions().size() > 1) {
+            messages.add("AI 返回 " + draft.functions().size() + " 条功能候选，已采用第 1 条");
+        }
+        return new FmeaAiInlineResult(FmeaAiInlineLayer.FUNCTION, applied ? 1 : 0, 0,
+                applied ? 0 : 1, null, applied ? List.of(context.focus().getId()) : null,
+                null, null, List.of(first.functionDesc()), messages, draft.model());
+    }
+
+    private FmeaAiInlineResult inlineCharacteristics(Context context) {
+        Long projectId = context.header().getProjectId();
+        String type = context.header().getFmeaType();
+        Long structureId = context.focus().getId();
+        boolean functionMissing = !StringUtils.hasText(context.focus().getFunctionDesc());
+        List<String> messages = new ArrayList<>();
+        FmeaAiFunctionSelectionRequest.FunctionRef function;
+        if (functionMissing) {
+            FmeaAiFunctionDraft functionDraft = inferFunctions(projectId, type, structureId);
+            FmeaAiFunctionDraft.FunctionCandidate first = functionDraft.functions().getFirst();
+            function = new FmeaAiFunctionSelectionRequest.FunctionRef(first.functionDesc(),
+                    first.functionCategory(), first.requirement());
+            messages.addAll(functionDraft.warnings());
+            messages.add("已为节点补全功能「" + function.functionDesc() + "」作为特性归属");
+        } else {
+            function = new FmeaAiFunctionSelectionRequest.FunctionRef(
+                    context.focus().getFunctionDesc().trim(), context.focus().getFunctionCategory(),
+                    context.focus().getRequirement());
+        }
+        FmeaAiCharacteristicDraft draft = inferCharacteristics(projectId, type, structureId,
+                new FmeaAiFunctionSelectionRequest(List.of(function)));
+        List<FmeaAiCharacteristic> characteristics = draft.characteristics().stream()
+                .map(candidate -> new FmeaAiCharacteristic(candidate.code(), candidate.charName(),
+                        candidate.category(), candidate.technicalRequirement(),
+                        candidate.isSpecial(), candidate.specialSymbol()))
+                .toList();
+        Map<String, Object> write = fmeaService.applyAiProfile(projectId, type,
+                new FmeaAiProfileRequest(structureId, function.functionDesc(),
+                        function.functionCategory(), function.requirement(), characteristics));
+        boolean functionApplied = Boolean.TRUE.equals(write.get("functionApplied"));
+        int created = intValue(write, "characteristicsCreated") + (functionApplied ? 1 : 0);
+        messages.addAll(draft.warnings());
+        return new FmeaAiInlineResult(FmeaAiInlineLayer.CHARACTERISTIC, created, 0,
+                intValue(write, "characteristicsSkipped"), null,
+                functionApplied ? List.of(structureId) : null,
+                longList(write, "characteristicIds"), null,
+                draft.characteristics().stream()
+                        .map(FmeaAiCharacteristicDraft.CharacteristicCandidate::charName).toList(),
+                messages, draft.model());
+    }
+
+    private FmeaAiInlineResult inlineNodes(Context context, FmeaAiInlineRequest request) {
+        String kind = switch (request.layer()) {
+            case FAILURE -> "failureMode";
+            case CAUSE -> "failureCause";
+            case EFFECT -> "failureEffect";
+            case PREVENTION -> "preventionControl";
+            case DETECTION -> "detectionControl";
+            default -> throw new BizException("不是分析节点生成类型");
+        };
+        String failureMode = request.layer() == FmeaAiInlineLayer.CAUSE
+                || request.layer() == FmeaAiInlineLayer.EFFECT ? request.label() : null;
+        FmeaAiNodeDraft draft = inferNodes(context.header().getProjectId(),
+                context.header().getFmeaType(), new FmeaAiNodeRequest(
+                        context.focus().getId(), request.rowId(), kind, failureMode));
+        List<FmeaAiNodeApplyRequest.Item> items = draft.candidates().stream()
+                .map(candidate -> new FmeaAiNodeApplyRequest.Item(candidate.description(),
+                        candidate.impactScope(), candidate.severity(), candidate.occurrence(),
+                        candidate.detection(), candidate.causeCategory()))
+                .toList();
+        FmeaAiInlineWriteResult write = fmeaService.applyAiInlineNodes(
+                context.header().getProjectId(), context.header().getFmeaType(),
+                new FmeaAiNodeApplyRequest(context.focus().getId(), request.rowId(), kind, items));
+        List<String> messages = new ArrayList<>(draft.warnings());
+        messages.addAll(write.messages());
+        return new FmeaAiInlineResult(request.layer(), write.created(), write.filled(),
+                write.skipped(), null, null, null, write.rowIds(), write.labels(), messages,
+                draft.model());
+    }
+
+    private int intValue(Map<String, Object> map, String key) {
+        Object value = map.get(key);
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private List<Long> longList(Map<String, Object> map, String key) {
+        Object value = map.get(key);
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream()
+                .filter(Number.class::isInstance)
+                .map(item -> ((Number) item).longValue())
+                .toList();
     }
 
     /**

@@ -11,6 +11,7 @@ import com.apqp.tools.fmea.dto.CharacteristicSaveRequest;
 import com.apqp.tools.fmea.dto.CharacteristicView;
 import com.apqp.tools.fmea.dto.FmeaCanvas;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristic;
+import com.apqp.tools.fmea.dto.FmeaAiInlineWriteResult;
 import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
 import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
 import com.apqp.tools.fmea.dto.FmeaAiStructureApplyRequest;
@@ -1248,6 +1249,7 @@ public class FmeaService {
                 item.getSeq() == null ? 0 : item.getSeq(), Math::max));
         int created = 0;
         int skipped = 0;
+        List<Long> characteristicIds = new ArrayList<>();
         for (FmeaAiCharacteristic draft : drafts) {
             String description = draft.charName() == null ? "" : draft.charName().trim();
             if (!StringUtils.hasText(description)
@@ -1265,6 +1267,7 @@ public class FmeaService {
             item.setSpecialSymbol(blankToNull(draft.specialSymbol()));
             item.setSeq(seq.merge(node.getId(), 1, Integer::sum));
             characteristicMapper.insert(item);
+            characteristicIds.add(item.getId());
             created++;
         }
 
@@ -1272,6 +1275,7 @@ public class FmeaService {
         result.put("functionApplied", functionApplied);
         result.put("characteristicsCreated", created);
         result.put("characteristicsSkipped", skipped);
+        result.put("characteristicIds", characteristicIds);
         result.put("source", "AI_ASSISTED");
         return result;
     }
@@ -1349,6 +1353,114 @@ public class FmeaService {
         result.put("skipped", skipped);
         result.put("source", "AI_ASSISTED");
         return result;
+    }
+
+    /**
+     * 画布原地生成：FE / PC / DC 优先回填空字段，没有空行时复制上游上下文新增一行。
+     *
+     * <p>与 {@link #applyAiNodes} 的区别：抽屉里的“独立分析节点”每次新增一行；
+     * 画布菜单要求不覆盖人工数据，也不能在已有 FE 的行上再塞第二个 FE。</p>
+     */
+    @Transactional
+    public FmeaAiInlineWriteResult applyAiInlineNodes(Long projectId, String type,
+                                                      FmeaAiNodeApplyRequest request) {
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        FmeaStructure structure = structureMapper.selectById(request.structureId());
+        if (structure == null || !header.getId().equals(structure.getFmeaId())) {
+            throw new BizException("结构节点不属于当前 FMEA");
+        }
+        String kind = request.kind() == null ? "" : request.kind().trim();
+        if (!ANALYSIS_NODE_KINDS.contains(kind)) {
+            throw new BizException("不支持的分析节点类型");
+        }
+        FmeaRow sourceRow = null;
+        if (request.sourceRowId() != null) {
+            sourceRow = rowMapper.selectById(request.sourceRowId());
+            if (sourceRow == null || !header.getId().equals(sourceRow.getFmeaId())
+                    || !structure.getId().equals(sourceRow.getStructureId())) {
+                throw new BizException("上游分析节点不属于当前结构节点");
+            }
+        }
+        final FmeaRow source = sourceRow;
+        List<FmeaRow> rows = rowMapper.selectList(Wrappers.<FmeaRow>lambdaQuery()
+                .eq(FmeaRow::getFmeaId, header.getId())
+                .eq(FmeaRow::getStructureId, structure.getId()));
+        Set<String> existing = new LinkedHashSet<>();
+        for (FmeaRow row : rows) {
+            if (!aiNodeMatchesParent(kind, row, source)) {
+                continue;
+            }
+            String value = aiNodeValue(kind, row);
+            if (StringUtils.hasText(value)) {
+                existing.add(normalizeAiText(value));
+            }
+        }
+        Set<Long> used = new HashSet<>();
+        int seq = nextRowSeq(header.getId());
+        List<Long> rowIds = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        int created = 0;
+        int filled = 0;
+        int skipped = 0;
+        for (FmeaAiNodeApplyRequest.Item item : request.items()) {
+            String description = item.description() == null ? "" : item.description().trim();
+            if (!StringUtils.hasText(description)
+                    || !existing.add(normalizeAiText(description))) {
+                skipped++;
+                continue;
+            }
+            FmeaRow target = isFillableNodeKind(kind)
+                    ? rows.stream()
+                    .filter(row -> !used.contains(row.getId()))
+                    .filter(row -> aiNodeMatchesParent(kind, row, source))
+                    .filter(row -> !StringUtils.hasText(aiNodeValue(kind, row)))
+                    .findFirst().orElse(null)
+                    : null;
+            if (target != null) {
+                used.add(target.getId());
+                applyAiNodeKind(target, kind, item, description);
+                target.setAp(apOrNull(target.getSeverity(), target.getOccurrence(),
+                        target.getDetection()));
+                rowMapper.updateById(target);
+                rowIds.add(target.getId());
+                labels.add(description);
+                filled++;
+                continue;
+            }
+            FmeaRow row = new FmeaRow();
+            row.setFmeaId(header.getId());
+            row.setStructureId(structure.getId());
+            row.setSeq(seq++);
+            row.setSource("AI_ASSISTED");
+            if (source != null) {
+                copyAnalysisContext(source, row);
+            }
+            applyAiNodeKind(row, kind, item, description);
+            row.setAp(apOrNull(row.getSeverity(), row.getOccurrence(), row.getDetection()));
+            rowMapper.insert(row);
+            rowIds.add(row.getId());
+            labels.add(description);
+            created++;
+        }
+        if (created + filled > 0) {
+            markDownstreamStale(header, "AI 原地生成分析节点");
+        }
+        if (skipped > 0) {
+            messages.add("已忽略 " + skipped + " 条重复或为空的候选");
+        }
+        return new FmeaAiInlineWriteResult(created, filled, skipped, null, null, null,
+                rowIds, labels, messages);
+    }
+
+    private boolean isFillableNodeKind(String kind) {
+        return "failureEffect".equals(kind) || "preventionControl".equals(kind)
+                || "detectionControl".equals(kind);
+    }
+
+    private String apOrNull(Integer severity, Integer occurrence, Integer detection) {
+        return validScore(severity) && validScore(occurrence) && validScore(detection)
+                ? apMatrixService.lookup(severity, occurrence, detection) : null;
     }
 
     private void applyAiNodeKind(FmeaRow row, String kind, FmeaAiNodeApplyRequest.Item item,
@@ -1465,6 +1577,7 @@ public class FmeaService {
         int seq = nextStructureSeq(header.getId());
         int created = 0;
         int skipped = 0;
+        List<Long> nodeIds = new ArrayList<>();
         for (FmeaAiStructureApplyRequest.Item item : request.items()) {
             String name = item.name() == null ? "" : item.name().trim();
             if (!StringUtils.hasText(name) || !existing.add(normalizeAiText(name))) {
@@ -1481,6 +1594,7 @@ public class FmeaService {
             }
             node.setSeq(seq++);
             structureMapper.insert(node);
+            nodeIds.add(node.getId());
             created++;
         }
         if (created > 0) {
@@ -1490,6 +1604,7 @@ public class FmeaService {
         result.put("created", created);
         result.put("skipped", skipped);
         result.put("nodeType", childType);
+        result.put("nodeIds", nodeIds);
         result.put("source", "AI_ASSISTED");
         return result;
     }
