@@ -23,7 +23,7 @@ import { useProjectStore } from '@/stores/project'
 import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import FmeaAnalysisCanvas from '@/components/FmeaAnalysisCanvas.vue'
-import FmeaAiDraftDialog from '@/components/FmeaAiDraftDialog.vue'
+import FmeaAiDrawer from '@/components/FmeaAiDrawer.vue'
 import ApBadge from '@/components/ApBadge.vue'
 import { choosePfdSyncMode } from '@/utils/pfdMapping'
 import type { FmeaAiHighlight } from '@/utils/fmeaAiMenu'
@@ -1296,22 +1296,32 @@ async function loadAiStatus() {
 
 const aiDraftDialog = ref(false)
 const aiDraftStructureId = ref<string | null>(null)
-const aiDraftFailureMode = ref<string | null>(null)
+const aiDraftNodeKind = ref<string | null>(null)
+const aiDraftRowId = ref<string | null>(null)
 
 const aiStructureOptions = computed(() => flattened.value.map((item) => ({
   id: item.node.id,
   name: item.node.name,
   nodeType: item.node.nodeType,
   depth: item.depth,
+  functionDesc: item.node.functionDesc,
+  functionCategory: item.node.functionCategory,
+  requirement: item.node.requirement,
 })))
 
 function resetAiDraft() {
   aiDraftDialog.value = false
   aiDraftStructureId.value = null
-  aiDraftFailureMode.value = null
+  aiDraftNodeKind.value = null
+  aiDraftRowId.value = null
 }
 
-function openAiDraft(target?: { structureId: string; failureMode: string | null }) {
+function openAiDraft(target?: {
+  structureId: string
+  kind?: string
+  rowId?: string
+  failureMode?: string | null
+}) {
   if (!canEdit.value || !projectStore.currentId) return
   if (!flattened.value.length) {
     ElMessage.warning('请先在「结构分析」建立 FMEA 结构节点')
@@ -1325,12 +1335,13 @@ function openAiDraft(target?: { structureId: string; failureMode: string | null 
     ?? selectedStructureId.value
     ?? flattened.value[0]?.node.id
     ?? null
-  aiDraftFailureMode.value = target?.failureMode ?? null
+  aiDraftNodeKind.value = target?.kind ?? (target?.failureMode ? 'failureMode' : null)
+  aiDraftRowId.value = target?.rowId ?? null
   aiDraftDialog.value = true
 }
 
 function openAiDraftForStructure(node: FmeaStructure) {
-  openAiDraft({ structureId: node.id, failureMode: null })
+  openAiDraft({ structureId: node.id, kind: 'structure' })
 }
 
 async function onAiDraftSaved() {
@@ -2483,7 +2494,7 @@ function exportCharacteristics() {
         <div class="inspector-footer">
           <el-button size="small" :disabled="readonly || !aiConfigured"
                      @click="openAiDraftForStructure(selectedStructure)">
-            AI 辅助推导
+            AI 分步识别
           </el-button>
         </div>
       </template>
@@ -2936,14 +2947,16 @@ function exportCharacteristics() {
       </template>
     </el-dialog>
 
-    <FmeaAiDraftDialog
+    <FmeaAiDrawer
       v-if="projectStore.currentId"
       v-model="aiDraftDialog"
       :project-id="projectStore.currentId"
       :type="type"
       :structures="aiStructureOptions"
+      :rows="rows"
       :initial-structure-id="aiDraftStructureId"
-      :initial-failure-mode="aiDraftFailureMode"
+      :initial-node-kind="aiDraftNodeKind"
+      :initial-row-id="aiDraftRowId"
       :ai-configured="aiConfigured"
       :provider="aiProvider"
       @saved="onAiDraftSaved"

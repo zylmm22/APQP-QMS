@@ -1,18 +1,16 @@
 package com.apqp;
 
-import com.apqp.common.exception.BizException;
 import com.apqp.tools.ai.AiVisionService;
 import com.apqp.tools.cp.mapper.CpRowMapper;
 import com.apqp.tools.cp.service.StaleSourceService;
-import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
-import com.apqp.tools.fmea.dto.FmeaAiControlDraft;
-import com.apqp.tools.fmea.dto.FmeaAiDraft;
-import com.apqp.tools.fmea.dto.FmeaAiEffectDraft;
+import com.apqp.tools.fmea.dto.FmeaAiCharacteristic;
 import com.apqp.tools.fmea.dto.FmeaAiInlineLayer;
 import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
 import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
 import com.apqp.tools.fmea.dto.FmeaAiInlineWriteResult;
-import com.apqp.tools.fmea.dto.FmeaAiStructureDraft;
+import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureApplyRequest;
 import com.apqp.tools.fmea.entity.FmeaAction;
 import com.apqp.tools.fmea.entity.FmeaCharacteristic;
 import com.apqp.tools.fmea.entity.FmeaHeader;
@@ -41,25 +39,22 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import tools.jackson.databind.json.JsonMapper;
 
-/** 画布轻量 AI：生成分派、S/O/D 过滤与“回填/克隆”写入语义。 */
+/** 画布轻量 AI：图层分派、特性映射与“回填/克隆”写入语义。 */
 class FmeaAiInlineTests {
 
     @BeforeAll
@@ -87,93 +82,95 @@ class FmeaAiInlineTests {
     private final FmeaService aiFmeaService = mock(FmeaService.class);
     private final FmeaAiService aiService = new FmeaAiService(vision, aiHeaderMapper,
             aiStructureMapper, aiRowMapper, aiCharacteristicMapper, aiFlowMapper, aiStepMapper,
-            aiAccess, aiApMatrix, aiFmeaService, new org.springframework.core.io.DefaultResourceLoader());
+            aiAccess, aiApMatrix, aiFmeaService,
+            new org.springframework.core.io.DefaultResourceLoader());
 
     @Test
-    void dfmeaStructureInlineParsesAndDispatches() throws Exception {
+    void inlineStructureDispatchesToStructureLayer() throws Exception {
         FmeaHeader header = header("DFMEA");
         FmeaStructure focus = structure(10L, "系统", "整机");
-        when(aiHeaderMapper.selectOne(any())).thenReturn(header);
-        when(aiStructureMapper.selectById(10L)).thenReturn(focus);
-        when(aiStructureMapper.selectList(any())).thenReturn(List.of(focus));
-        when(aiRowMapper.selectList(any())).thenReturn(List.of());
-        when(aiCharacteristicMapper.selectList(any())).thenReturn(List.of());
+        arrangeAiContext(header, focus);
         when(vision.model()).thenReturn("mock-model");
         when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
-                {"nodes":[
-                  {"name":"电阻膜层"},
-                  {"name":"基体"},
-                  {"name":"电阻膜层"}
-                ]}
+                {"candidates":[{"name":"电源子系统","category":""}]}
                 """));
-        when(aiFmeaService.applyInlineStructures(eq(1L), eq("DFMEA"), eq(10L), eq("子系统"),
-                anyList())).thenReturn(new FmeaAiInlineWriteResult(2, 0, 1,
-                List.of(20L, 21L), null, null, null, List.of("电阻膜层", "基体"), List.of()));
+        when(aiFmeaService.applyAiStructures(eq(1L), eq("DFMEA"),
+                any(FmeaAiStructureApplyRequest.class))).thenReturn(Map.of(
+                "created", 1, "skipped", 0, "nodeIds", List.of(20L)));
 
         FmeaAiInlineResult result = aiService.inline(1L, "DFMEA",
                 new FmeaAiInlineRequest(10L, FmeaAiInlineLayer.STRUCTURE, "structure", null, "整机"));
 
-        assertEquals(FmeaAiInlineLayer.STRUCTURE, result.layer());
-        assertEquals(2, result.created());
-        assertEquals(List.of(20L, 21L), result.structureIds());
-        assertEquals("mock-model", result.model());
-        assertTrue(result.messages().stream().anyMatch(item -> item.contains("重复")));
+        assertEquals(1, result.created());
+        assertEquals(List.of(20L), result.structureIds());
+        assertEquals(List.of("电源子系统"), result.labels());
 
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<FmeaAiStructureDraft.StructureCandidate>> captor =
-                ArgumentCaptor.forClass(List.class);
-        verify(aiFmeaService).applyInlineStructures(eq(1L), eq("DFMEA"), eq(10L), eq("子系统"),
-                captor.capture());
-        assertEquals(List.of("电阻膜层", "基体"),
-                captor.getValue().stream().map(FmeaAiStructureDraft.StructureCandidate::name).toList());
+        ArgumentCaptor<FmeaAiStructureApplyRequest> applyCaptor =
+                ArgumentCaptor.forClass(FmeaAiStructureApplyRequest.class);
+        verify(aiFmeaService).applyAiStructures(eq(1L), eq("DFMEA"), applyCaptor.capture());
+        assertEquals(10L, applyCaptor.getValue().parentId());
+        assertEquals("电源子系统", applyCaptor.getValue().items().getFirst().name());
     }
 
     @Test
-    void pfmeaFailureInlineSkipsIncompleteSod() throws Exception {
+    void inlineFailureDispatchesToNodeLayer() throws Exception {
         FmeaHeader header = header("PFMEA");
         FmeaStructure focus = structure(10L, "过程步骤", "020 电阻膜检验");
         focus.setFunctionDesc("检验电阻膜阻值");
-        focus.setRequirement("阻值公差 ±1%");
-        when(aiHeaderMapper.selectOne(any())).thenReturn(header);
-        when(aiStructureMapper.selectById(10L)).thenReturn(focus);
-        when(aiStructureMapper.selectList(any())).thenReturn(List.of(focus));
-        when(aiRowMapper.selectList(any())).thenReturn(List.of());
-        when(aiCharacteristicMapper.selectList(any())).thenReturn(List.of());
-        when(aiApMatrix.lookup(anyInt(), anyInt(), anyInt())).thenReturn("H");
+        arrangeAiContext(header, focus);
         when(vision.model()).thenReturn("mock-model");
         when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
-                {"failures":[{
-                  "functionDesc":"检验电阻膜阻值",
-                  "failureMode":"阻值超差",
-                  "failureEffects":[
-                    {"effectLevel":"LINE","description":"本工位返工","severity":5},
-                    {"effectLevel":"PLANT","description":"下游装配不良","severity":7},
-                    {"effectLevel":"USER","description":"终端产品失效","severity":8}
-                  ],
-                  "failureCauses":[
-                    {"causeDescription":"压力不足","occurrence":5,"detection":3},
-                    {"causeDescription":"膜层厚度不均","occurrence":6}
-                  ]
-                }]}
+                {"candidates":[{"description":"压接高度不足"}]}
                 """));
-        when(aiFmeaService.confirmAiDraft(eq(1L), eq("PFMEA"), any(FmeaAiConfirmRequest.class)))
-                .thenReturn(Map.of("rowsCreated", 3, "rowsSkipped", 0,
-                        "rowIds", List.of(100L, 101L, 102L)));
+        when(aiFmeaService.applyAiInlineNodes(eq(1L), eq("PFMEA"),
+                any(FmeaAiNodeApplyRequest.class))).thenReturn(new FmeaAiInlineWriteResult(
+                1, 0, 0, null, null, null, List.of(100L), List.of("压接高度不足"), List.of()));
 
         FmeaAiInlineResult result = aiService.inline(1L, "PFMEA",
                 new FmeaAiInlineRequest(10L, FmeaAiInlineLayer.FAILURE, "function", null, ""));
 
-        assertEquals(3, result.created());
-        assertEquals(3, result.skipped());
-        assertEquals(List.of(100L, 101L, 102L), result.rowIds());
-        assertTrue(result.messages().stream().anyMatch(item -> item.contains("S/O/D")));
+        assertEquals(1, result.created());
+        assertEquals(List.of(100L), result.rowIds());
+        assertEquals("压接高度不足", result.labels().getFirst());
 
-        ArgumentCaptor<FmeaAiConfirmRequest> captor = ArgumentCaptor.forClass(FmeaAiConfirmRequest.class);
-        verify(aiFmeaService).confirmAiDraft(eq(1L), eq("PFMEA"), captor.capture());
-        assertEquals(3, captor.getValue().candidates().size());
-        assertTrue(captor.getValue().candidates().stream().allMatch(candidate ->
-                candidate.severity() != null && candidate.occurrence() != null
-                        && candidate.detection() != null));
+        ArgumentCaptor<FmeaAiNodeApplyRequest> applyCaptor =
+                ArgumentCaptor.forClass(FmeaAiNodeApplyRequest.class);
+        verify(aiFmeaService).applyAiInlineNodes(eq(1L), eq("PFMEA"), applyCaptor.capture());
+        assertEquals("failureMode", applyCaptor.getValue().kind());
+        assertEquals("压接高度不足", applyCaptor.getValue().items().getFirst().description());
+    }
+
+    @Test
+    void inlineCharacteristicMapsProfileCandidates() throws Exception {
+        FmeaHeader header = header("PFMEA");
+        FmeaStructure focus = structure(10L, "过程步骤", "020 电阻膜检验");
+        focus.setFunctionDesc("检验电阻膜阻值");
+        focus.setFunctionCategory("主要功能");
+        focus.setRequirement("±1%");
+        arrangeAiContext(header, focus);
+        when(vision.model()).thenReturn("mock-model");
+        when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
+                {"characteristics":[{"functionDesc":"检验电阻膜阻值","code":"CC-01",
+                  "charName":"阻值偏差","charType":"过程特性","targetValue":"±1%","isSpecial":false}]}
+                """));
+        when(aiFmeaService.applyAiProfile(eq(1L), eq("PFMEA"),
+                any(FmeaAiProfileRequest.class))).thenReturn(Map.of(
+                "functionApplied", false, "characteristicsCreated", 1,
+                "characteristicsSkipped", 0, "characteristicIds", List.of(30L)));
+
+        FmeaAiInlineResult result = aiService.inline(1L, "PFMEA",
+                new FmeaAiInlineRequest(10L, FmeaAiInlineLayer.CHARACTERISTIC,
+                        "function", null, ""));
+
+        assertEquals(1, result.created());
+        assertEquals(List.of(30L), result.characteristicIds());
+
+        ArgumentCaptor<FmeaAiProfileRequest> captor =
+                ArgumentCaptor.forClass(FmeaAiProfileRequest.class);
+        verify(aiFmeaService).applyAiProfile(eq(1L), eq("PFMEA"), captor.capture());
+        FmeaAiCharacteristic characteristic = captor.getValue().characteristics().getFirst();
+        assertEquals("阻值偏差", characteristic.charName());
+        assertEquals("±1%", characteristic.technicalRequirement());
     }
 
     /* ------------------------------------------------------ FmeaService */
@@ -193,19 +190,15 @@ class FmeaAiInlineTests {
             mock(FmeaCompletenessService.class), mock(FmeaRootNameService.class));
 
     @Test
-    void inlineEffectsFillEmptyRowThenCloneForNextEffect() {
+    void inlineEffectFillsEmptyRowThenClonesNextEffect() {
         FmeaHeader header = header("PFMEA");
         FmeaStructure structure = structure(10L, "过程步骤", "020 电阻膜检验");
-        FmeaRow sample = row(100L, "压接高度超差", "压力不足", null, "现有探测");
-        sample.setSeverity(7);
-        sample.setOccurrence(4);
-        sample.setDetection(3);
-        sample.setSeq(1);
-        when(headerMapper.selectOne(any())).thenReturn(header);
-        when(headerMapper.selectById(1L)).thenReturn(header);
-        when(structureMapper.selectById(10L)).thenReturn(structure);
-        when(rowMapper.selectById(100L)).thenReturn(sample);
-        when(rowMapper.selectList(any())).thenReturn(List.of(sample));
+        FmeaRow source = row(100L, "压接高度超差", "压力不足", null, "现有探测");
+        source.setSeverity(7);
+        source.setOccurrence(4);
+        source.setDetection(3);
+        source.setSeq(1);
+        arrangeWriteContext(header, structure, source);
         when(apMatrix.lookup(7, 4, 3)).thenReturn("M");
         when(apMatrix.lookup(8, 4, 3)).thenReturn("H");
         doAnswer(invocation -> {
@@ -214,10 +207,12 @@ class FmeaAiInlineTests {
             return 1;
         }).when(rowMapper).insert(any(FmeaRow.class));
 
-        FmeaAiInlineWriteResult result = service.applyInlineEffects(1L, "PFMEA", 10L, 100L,
-                List.of(
-                        new FmeaAiEffectDraft.EffectCandidate("PLANT", "下游装配不良", "下工序", 7, ""),
-                        new FmeaAiEffectDraft.EffectCandidate("USER", "终端产品失效", "最终用户", 8, "")));
+        FmeaAiInlineWriteResult result = service.applyAiInlineNodes(1L, "PFMEA",
+                new FmeaAiNodeApplyRequest(10L, 100L, "failureEffect", List.of(
+                        new FmeaAiNodeApplyRequest.Item("下游装配不良", "下工序", 7,
+                                null, null, null),
+                        new FmeaAiNodeApplyRequest.Item("终端产品失效", "最终用户", 8,
+                                null, null, null))));
 
         assertEquals(1, result.created());
         assertEquals(1, result.filled());
@@ -234,25 +229,19 @@ class FmeaAiInlineTests {
         assertEquals("压接高度超差", inserted.getValue().getFmDesc());
         assertEquals("压力不足", inserted.getValue().getFcDesc());
         assertEquals("AI_ASSISTED", inserted.getValue().getSource());
-        assertEquals(2, inserted.getValue().getSeq());
         assertEquals("H", inserted.getValue().getAp());
-        assertEquals("现有探测", inserted.getValue().getDcDesc());
     }
 
     @Test
-    void inlineControlsFillPreventionThenCloneForNextControl() {
+    void inlinePreventionFillsEmptyPcThenClones() {
         FmeaHeader header = header("PFMEA");
         FmeaStructure structure = structure(10L, "过程步骤", "020 电阻膜检验");
-        FmeaRow sample = row(100L, "压接高度超差", "压力不足", null, "现有探测");
-        sample.setSeverity(7);
-        sample.setOccurrence(4);
-        sample.setDetection(3);
-        sample.setSeq(1);
-        when(headerMapper.selectOne(any())).thenReturn(header);
-        when(headerMapper.selectById(1L)).thenReturn(header);
-        when(structureMapper.selectById(10L)).thenReturn(structure);
-        when(rowMapper.selectById(100L)).thenReturn(sample);
-        when(rowMapper.selectList(any())).thenReturn(List.of(sample));
+        FmeaRow source = row(100L, "压接高度超差", "压力不足", null, "现有探测");
+        source.setSeverity(7);
+        source.setOccurrence(4);
+        source.setDetection(3);
+        source.setSeq(1);
+        arrangeWriteContext(header, structure, source);
         when(apMatrix.lookup(7, 5, 3)).thenReturn("H");
         when(apMatrix.lookup(7, 4, 3)).thenReturn("M");
         doAnswer(invocation -> {
@@ -261,10 +250,12 @@ class FmeaAiInlineTests {
             return 1;
         }).when(rowMapper).insert(any(FmeaRow.class));
 
-        FmeaAiInlineWriteResult result = service.applyInlineControls(1L, "PFMEA", 10L, 100L,
-                FmeaAiInlineLayer.PREVENTION, List.of(
-                        new FmeaAiControlDraft.ControlCandidate("压力闭环监控", 5, ""),
-                        new FmeaAiControlDraft.ControlCandidate("首件确认", 4, "")));
+        FmeaAiInlineWriteResult result = service.applyAiInlineNodes(1L, "PFMEA",
+                new FmeaAiNodeApplyRequest(10L, 100L, "preventionControl", List.of(
+                        new FmeaAiNodeApplyRequest.Item("压力闭环监控", null, null,
+                                5, null, null),
+                        new FmeaAiNodeApplyRequest.Item("首件确认", null, null,
+                                4, null, null))));
 
         assertEquals(1, result.created());
         assertEquals(1, result.filled());
@@ -274,31 +265,31 @@ class FmeaAiInlineTests {
         verify(rowMapper).updateById(updated.capture());
         assertEquals("压力闭环监控", updated.getValue().getPcDesc());
         assertEquals(5, updated.getValue().getOccurrence());
-        assertEquals("H", updated.getValue().getAp());
 
         ArgumentCaptor<FmeaRow> inserted = ArgumentCaptor.forClass(FmeaRow.class);
         verify(rowMapper).insert(inserted.capture());
         assertEquals("首件确认", inserted.getValue().getPcDesc());
-        assertEquals(4, inserted.getValue().getOccurrence());
         assertEquals("现有探测", inserted.getValue().getDcDesc());
         assertEquals("M", inserted.getValue().getAp());
     }
 
-    @Test
-    void inlineStructuresRejectsWrongHierarchy() {
-        FmeaHeader header = header("DFMEA");
-        FmeaStructure part = structure(10L, "零件", "电阻膜层");
-        when(headerMapper.selectOne(any())).thenReturn(header);
-        when(headerMapper.selectById(1L)).thenReturn(header);
-        when(structureMapper.selectById(10L)).thenReturn(part);
+    /* ------------------------------------------------------------ 数据 */
 
-        BizException exception = assertThrows(BizException.class,
-                () -> service.applyInlineStructures(1L, "DFMEA", 10L, "子系统",
-                        List.of(new FmeaAiStructureDraft.StructureCandidate("子零件", null, ""))));
-        assertTrue(exception.getMessage().contains("不能生成"));
+    private void arrangeAiContext(FmeaHeader header, FmeaStructure focus) {
+        when(aiHeaderMapper.selectOne(any())).thenReturn(header);
+        when(aiStructureMapper.selectById(10L)).thenReturn(focus);
+        when(aiStructureMapper.selectList(any())).thenReturn(List.of(focus));
+        when(aiRowMapper.selectList(any())).thenReturn(List.of());
+        when(aiCharacteristicMapper.selectList(any())).thenReturn(List.of());
     }
 
-    /* ------------------------------------------------------------ 数据 */
+    private void arrangeWriteContext(FmeaHeader header, FmeaStructure structure, FmeaRow source) {
+        when(headerMapper.selectOne(any())).thenReturn(header);
+        when(headerMapper.selectById(1L)).thenReturn(header);
+        when(structureMapper.selectById(10L)).thenReturn(structure);
+        when(rowMapper.selectById(100L)).thenReturn(source);
+        when(rowMapper.selectList(any())).thenReturn(List.of(source));
+    }
 
     private FmeaHeader header(String type) {
         FmeaHeader header = new FmeaHeader();

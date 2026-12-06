@@ -2,22 +2,22 @@ package com.apqp.tools.fmea.service;
 
 import com.apqp.common.exception.BizException;
 import com.apqp.tools.ai.AiVisionService;
-import com.apqp.tools.fmea.dto.FmeaAiCauseRequest;
+import com.apqp.tools.fmea.dto.FmeaAiCharacteristic;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
-import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
-import com.apqp.tools.fmea.dto.FmeaAiControlDraft;
-import com.apqp.tools.fmea.dto.FmeaAiDraft;
-import com.apqp.tools.fmea.dto.FmeaAiEffectDraft;
-import com.apqp.tools.fmea.dto.FmeaAiFailureRequest;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
 import com.apqp.tools.fmea.dto.FmeaAiInlineLayer;
 import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
 import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
 import com.apqp.tools.fmea.dto.FmeaAiInlineWriteResult;
+import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiNodeDraft;
+import com.apqp.tools.fmea.dto.FmeaAiNodeRequest;
 import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
 import com.apqp.tools.fmea.dto.FmeaAiScoreRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureApplyRequest;
 import com.apqp.tools.fmea.dto.FmeaAiStructureDraft;
+import com.apqp.tools.fmea.dto.FmeaAiStructureRequest;
 import com.apqp.tools.fmea.entity.FmeaCharacteristic;
 import com.apqp.tools.fmea.entity.FmeaHeader;
 import com.apqp.tools.fmea.entity.FmeaRow;
@@ -60,9 +60,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FmeaAiService {
 
-    private static final int MAX_CANDIDATES = 20;
-    private static final int MAX_FUNCTIONS = 8;
-    private static final int MAX_CHARACTERISTICS = 16;
+    /** 单类型推导每轮固定 4 条，和参考软件的交互一致。 */
+    private static final int MAX_FUNCTIONS = 4;
+    private static final int MAX_CHARACTERISTICS = 4;
+    private static final int MAX_NODE_CANDIDATES = 4;
 
     private static final String BASE_SYSTEM_PROMPT = """
             你是一名拥有20年汽车行业质量管理经验的资深质量工程专家，精通 AIAG-VDA FMEA（第一版）标准、
@@ -72,24 +73,12 @@ public class FmeaAiService {
             只返回严格合法的纯 JSON 字符串，严禁前言、后记或 Markdown 代码块。
             """;
 
-    private static final String SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
-            你的任务是协助工程师进行 DFMEA 或 PFMEA 的结构化推导。
-            规则约束：
-            1. 严格遵循 AIAG-VDA 七步法逻辑，确保失效链闭环：
-               - PFMEA 必须先完成结构3/功能3：过程工作要素及对应功能，不能从结构2直接跳到失效原因。
-               - 失效影响 FE 必须覆盖本工位/下工步、下游工厂/客户工厂、终端用户三个维度。
-               - 失效模式 FM 描述功能或特性未能满足要求的具体状态。
-               - 失效原因 FC 必须深挖根因；PFMEA 从人、机、料、法、环推导。
-            2. S/O/D 按给定 AIAG-VDA 1-10 评分准则建议；AP 会由后端矩阵重新计算，
-               但输出中仍需给出 H/M/L 供工程师对照。
-            """;
-
     /** 分层推导第 1 层：只产出功能与要求。 */
     private static final String FUNCTION_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
             本轮只做功能分析：
             1. 只输出被选中结构节点的功能与可测量要求，不输出特性、失效、原因或评分。
             2. 功能写成“动词 + 名词”；要求必须可测量、可验证；信息不足时只给指标方向，不编造数值。
-            3. 不重复已有功能；最多输出 8 条。
+            3. 不重复已有功能；必须输出 4 条独立候选。
             """;
 
     /** 分层推导第 2 层：只产出特性，且必须归属给定功能。 */
@@ -97,43 +86,7 @@ public class FmeaAiService {
             本轮只做特性分析：
             1. 只输出特性，且每条特性必须属于给定的某个功能（functionDesc 必须原样回填）。
             2. PFMEA 默认过程特性，DFMEA 默认产品特性；只有安全、法规或关键特性才标记 isSpecial。
-            3. 不重复已有特性；最多输出 16 条。
-            """;
-
-    /** 分层推导第 3 层：基于已确认的功能与特性生成完整失效链。 */
-    private static final String FAILURE_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
-            本轮生成完整失效链：
-            1. 只基于给定的功能与特性推导失效模式 FM、失效影响 FE、失效原因 FC、预防/探测控制。
-            2. PFMEA 每个失效模式必须完整给出 LINE、PLANT、USER 三层影响。
-            3. FC 从人、机、料、法、环深挖根因；PC/DC 只是建议，不得写成已存在事实。
-            4. S/O/D 按给定准则建议；AP 由后端矩阵重算，输出中仍给出 H/M/L 供对照。
-            5. 最多输出 20 条失效原因。
-            """;
-
-    /** 画布轻量菜单：只生成结构 2/3 的直接下级。 */
-    private static final String STRUCTURE_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
-            本轮只做结构分析：
-            1. 只输出选中节点的直接下级结构，不生成功能、特性、失效或评分。
-            2. 严格按给定层级生成；名称简洁、可识别，不重复已有子节点。
-            3. 最多输出 8 条。
-            """;
-
-    /** 画布轻量菜单：只给一个失效模式补 FE。 */
-    private static final String EFFECT_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
-            本轮只做失效影响 FE 推导：
-            1. 只针对给定失效模式输出影响，不生成原因、控制或优化措施。
-            2. PFMEA 影响必须覆盖 LINE、PLANT、USER 三个层级；DFMEA 按实际影响层级输出。
-            3. 不重复已有 FE；severity 按 AIAG-VDA 1-10 建议。
-            4. 最多输出 3 条。
-            """;
-
-    /** 画布轻量菜单：只给一个失效原因补 PC 或 DC。 */
-    private static final String CONTROL_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
-            本轮只做措施推导：
-            1. 只针对给定失效原因输出预防或探测措施，不改失效链其他字段。
-            2. 预防措施降低频度 O；探测措施降低探测度 D。
-            3. 不重复已有措施；score 按 AIAG-VDA 1-10 建议。
-            4. 最多输出 3 条。
+            3. 不重复已有特性；必须输出 4 条独立候选。
             """;
 
     private final AiVisionService visionService;
@@ -148,26 +101,6 @@ public class FmeaAiService {
     private final FmeaService fmeaService;
     private final ResourceLoader resourceLoader;
     private volatile String sodCriteria;
-
-    public FmeaAiDraft analyze(Long projectId, String type, Long structureId) {
-        Context context = requireContext(projectId, type, structureId);
-        JsonNode root = visionService.complete(SYSTEM_PROMPT,
-                "PFMEA".equals(context.header().getFmeaType())
-                        ? pfmeaAnalysisPrompt(context)
-                        : fullAnalysisPrompt(context));
-        if ("PFMEA".equals(context.header().getFmeaType())) {
-            JsonNode workElements = root.path("workElements");
-            if (!workElements.isArray() || workElements.isEmpty()) {
-                throw new BizException("AI 没有返回 workElements 结构 3 候选，请补充工序信息后重试");
-            }
-            return collectDraft("FULL", context, flattenWorkElements(root, workElements, context));
-        }
-        JsonNode functions = root.path("functions");
-        if (!functions.isArray() || functions.isEmpty()) {
-            throw new BizException("AI 没有返回 functions 候选，请补全节点功能/要求后重试");
-        }
-        return collectDraft("FULL", context, flattenFunctions(functions, context));
-    }
 
     /** 第 1 层：只推导聚焦节点的功能与要求。 */
     public FmeaAiFunctionDraft inferFunctions(Long projectId, String type, Long structureId) {
@@ -285,123 +218,151 @@ public class FmeaAiService {
                 result, warnings, visionService.model());
     }
 
-    /** 第 3 层：基于已确认的功能与特性生成完整失效链。 */
-    public FmeaAiDraft inferFailures(Long projectId, String type, Long structureId,
-                                     FmeaAiFailureRequest request) {
-        Context context = requireContext(projectId, type, structureId);
-        boolean pfmea = "PFMEA".equals(context.header().getFmeaType());
-        List<FmeaAiFunctionSelectionRequest.FunctionRef> functions = dedupeFunctions(request.functions());
-        Map<String, List<FmeaAiDraft.Characteristic>> characteristicsByFunction =
-                bindCharacteristics(request.characteristics(), functions);
-        JsonNode root = visionService.complete(FAILURE_SYSTEM_PROMPT,
-                failurePrompt(context, functions, characteristicsByFunction));
-        JsonNode array = root.isArray() ? root : root.path("failures");
-        if (!array.isArray() || array.isEmpty()) {
-            throw new BizException("AI 没有返回失效链候选，请补充功能与特性后重试");
+    /**
+     * 单类型推导：一轮只识别失效模式/后果/原因/预防/探测中的一种，固定返回 4 条候选。
+     *
+     * <p>与整链推导的区别：不要求在一个候选里同时给出 FE+FM+FC+S/O/D，
+     * 后续用户可以逐层继续生成，分析树按节点逐步长出来。</p>
+     */
+    public FmeaAiNodeDraft inferNodes(Long projectId, String type, FmeaAiNodeRequest request) {
+        Context context = requireContext(projectId, type, request.structureId());
+        NodeKind kind = NodeKind.of(request.kind());
+        FmeaRow source = findSourceRow(context, request.sourceRowId());
+        String failureMode = source != null && StringUtils.hasText(source.getFmDesc())
+                ? source.getFmDesc().trim() : cleanText(request.failureMode(), 1000);
+        String failureCause = source == null ? "" : cleanText(source.getFcDesc(), 1000);
+        if (kind.needsFailureMode() && !StringUtils.hasText(failureMode)) {
+            throw new BizException("请先选择失效模式，再推导" + kind.label());
         }
-        Set<String> existing = existingRowKeysForFocus(context);
-        List<FmeaAiDraft.Candidate> candidates = new ArrayList<>();
-        List<String> warnings = new ArrayList<>();
-        int duplicates = 0;
-        int invalidScores = 0;
-        int apMismatches = 0;
-        int incompleteEffects = 0;
+        if (kind.needsFailureCause() && !StringUtils.hasText(failureCause)) {
+            throw new BizException("请先选择失效原因，再推导" + kind.label());
+        }
+        JsonNode root = visionService.complete(kind.systemPrompt(),
+                nodePrompt(context, kind, failureMode, failureCause));
+        JsonNode array = root.isArray() ? root : root.path("candidates");
+        if (!array.isArray() || array.isEmpty()) {
+            throw new BizException("AI 没有返回" + kind.label() + "候选，请补充上下文后重试");
+        }
 
-        for (JsonNode failure : iterable(array)) {
-            if (candidates.size() >= MAX_CANDIDATES) {
+        Set<String> existing = existingNodeKeys(context, kind, failureMode, failureCause);
+        List<FmeaAiNodeDraft.Candidate> candidates = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        int duplicates = 0;
+        int missingScores = 0;
+        for (JsonNode node : iterable(array)) {
+            if (candidates.size() >= MAX_NODE_CANDIDATES) {
                 break;
             }
-            String failureMode = cleanText(failure.path("failureMode").asText(""), 1000);
-            if (!StringUtils.hasText(failureMode)) {
+            String description = cleanText(node.path("description").asText(
+                    node.path(kind.fieldName()).asText("")), 1000);
+            if (!StringUtils.hasText(description)) {
                 continue;
             }
-            FmeaAiFunctionSelectionRequest.FunctionRef function =
-                    resolveFunction(failure.path("functionDesc").asText(""), functions);
-            List<FmeaAiDraft.Characteristic> characteristics = filterCharacteristics(
-                    failure.path("characteristicRefs"),
-                    characteristicsByFunction.get(normalizeKey(function.functionDesc())));
-            List<JsonNode> causes = nodes(failure.path("failureCauses"));
-            Map<String, JsonNode> effectsByLevel = new LinkedHashMap<>();
-            for (JsonNode effect : iterable(failure.path("failureEffects"))) {
-                String level = strictEffectLevel(effect.path("effectLevel").asText(""));
-                if (level != null) {
-                    effectsByLevel.putIfAbsent(level, effect);
-                }
+            String key = normalizeKey(description);
+            if (existing.contains(key) || !seen.add(key)) {
+                duplicates++;
+                continue;
             }
-            List<String> levels;
-            if (pfmea) {
-                if (!effectsByLevel.keySet().containsAll(List.of("LINE", "PLANT", "USER"))) {
-                    incompleteEffects++;
-                    continue;
-                }
-                levels = List.of("LINE", "PLANT", "USER");
-            } else {
-                if (effectsByLevel.isEmpty()) {
-                    effectsByLevel.put("LINE", emptyObject());
-                }
-                levels = new ArrayList<>(effectsByLevel.keySet());
+            Integer severity = kind == NodeKind.FAILURE_EFFECT
+                    ? firstScore(node.path("severity"), null) : null;
+            Integer occurrence = kind.scoreOccurrence() ? firstScore(node.path("occurrence"), null) : null;
+            Integer detection = kind.scoreDetection() ? firstScore(node.path("detection"), null) : null;
+            if (kind.needsScore() && severity == null && occurrence == null && detection == null) {
+                missingScores++;
             }
-            for (String level : levels) {
-                JsonNode effect = effectsByLevel.get(level);
-                for (JsonNode cause : causes) {
-                    if (candidates.size() >= MAX_CANDIDATES) {
-                        break;
-                    }
-                    String causeDescription = cleanText(cause.path("causeDescription").asText(""), 1000);
-                    if (!StringUtils.hasText(causeDescription)) {
-                        continue;
-                    }
-                    String effectDescription = cleanText(effect.path("description").asText(""), 1000);
-                    String key = rowKey(level, effectDescription, failureMode, causeDescription);
-                    if (!existing.add(key)) {
-                        duplicates++;
-                        continue;
-                    }
-                    FmeaAiDraft.Candidate candidate = candidate(context, null, null,
-                            pfmea ? function.functionDesc() : null, function.functionDesc(),
-                            function.functionCategory(), function.requirement(), characteristics,
-                            effect, failureMode, cause, null, null);
-                    ScoreResult score = score(candidate.severity(), candidate.occurrence(),
-                            candidate.detection(), cause.path("actionPriority").asText(""));
-                    invalidScores += score.invalid() ? 1 : 0;
-                    apMismatches += score.apMismatch() ? 1 : 0;
-                    candidates.add(withAp(candidate, score.ap()));
-                }
-            }
-        }
-        if (incompleteEffects > 0) {
-            warnings.add("已拒绝 " + incompleteEffects
-                    + " 组缺少 LINE/PLANT/USER 三层影响的失效模式");
+            String scope = kind == NodeKind.FAILURE_EFFECT
+                    ? normalizeImpactScope(node.path("impactScope").asText("")) : null;
+            String causeCategory = kind == NodeKind.FAILURE_CAUSE
+                    ? normalizeCauseType(node.path("causeCategory").asText("")).label() : null;
+            candidates.add(new FmeaAiNodeDraft.Candidate(description, scope, severity,
+                    occurrence, detection, causeCategory,
+                    cleanText(node.path("rationale").asText(""), 500)));
         }
         if (duplicates > 0) {
-            warnings.add("已忽略 " + duplicates + " 条与现有分析重复的候选");
+            warnings.add("已忽略 " + duplicates + " 条与现有" + kind.label() + "重复的候选");
         }
-        return collectDraft("FAILURES", context,
-                new ParsedCandidates(candidates, warnings, duplicates, invalidScores, apMismatches));
+        if (missingScores > 0) {
+            warnings.add("已保留 " + missingScores + " 条未给出评分的候选，请工程师复核后填写");
+        }
+        if (candidates.isEmpty()) {
+            throw new BizException("AI 返回的" + kind.label() + "候选全部无效或重复，请调整输入后重试");
+        }
+        return new FmeaAiNodeDraft(kind.code(), context.header().getProjectId(),
+                context.header().getFmeaType(), context.focus().getId(), context.focus().getName(),
+                parentLabel(kind, failureMode, failureCause), candidates, warnings, visionService.model());
     }
 
-    public FmeaAiDraft inferCauses(Long projectId, String type, FmeaAiCauseRequest request) {
+    /** 用户勾选单类型候选后写入独立分析节点。 */
+    public Map<String, Object> applyNodes(Long projectId, String type,
+                                          FmeaAiNodeApplyRequest request) {
+        return fmeaService.applyAiNodes(projectId, type, request);
+    }
+
+    /**
+     * 结构层推导：在当前节点下生成下一级结构。
+     *
+     * <p>PFMEA：过程项 → 工序（结构2）→ 工作要素（结构3）；
+     * DFMEA：系统 → 子系统 → 零件 → 特性。每轮固定 4 个候选。</p>
+     */
+    public FmeaAiStructureDraft inferStructures(Long projectId, String type,
+                                                FmeaAiStructureRequest request) {
         Context context = requireContext(projectId, type, request.structureId());
-        String failureMode = cleanText(request.failureMode(), 1000);
-        if (!StringUtils.hasText(failureMode)) {
-            throw new BizException("失效模式不能为空");
+        boolean pfmea = "PFMEA".equals(context.header().getFmeaType());
+        String childType = resolveChildNodeType(context.focus(), pfmea, request.kind());
+        JsonNode root = visionService.complete(structureSystemPrompt(request.kind()),
+                structurePrompt(context, request.kind(), childType));
+        JsonNode array = root.isArray() ? root : root.path("candidates");
+        if (!array.isArray() || array.isEmpty()) {
+            throw new BizException("AI 没有返回" + childType + "候选，请补充上下文后重试");
         }
-        JsonNode root = visionService.complete(SYSTEM_PROMPT,
-                causePrompt(context, failureMode, request.severity()));
-        JsonNode causes = root.isArray() ? root : root.path("causes");
-        if (!causes.isArray() || causes.isEmpty()) {
-            throw new BizException("AI 没有返回原因候选，请补充失效模式和上下文后重试");
+        Set<String> existing = context.structures().stream()
+                .filter(node -> context.focus().getId().equals(node.getParentId()))
+                .map(FmeaStructure::getName)
+                .filter(StringUtils::hasText)
+                .map(this::normalizeKey)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<FmeaAiStructureDraft.Candidate> candidates = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        int duplicates = 0;
+        for (JsonNode node : iterable(array)) {
+            if (candidates.size() >= MAX_NODE_CANDIDATES) {
+                break;
+            }
+            String name = cleanText(node.path("name").asText(node.path("label").asText("")), 200);
+            if (!StringUtils.hasText(name)) {
+                continue;
+            }
+            String key = normalizeKey(name);
+            if (existing.contains(key) || !seen.add(key)) {
+                duplicates++;
+                continue;
+            }
+            String category = "工作要素".equals(childType)
+                    ? normalizeCauseType(node.path("category").asText("")).label() : null;
+            candidates.add(new FmeaAiStructureDraft.Candidate(name, category,
+                    cleanText(node.path("rationale").asText(""), 500)));
         }
-        return collectDraft("CAUSES", context, flattenCauses(causes, context, failureMode,
-                request.severity()));
+        if (duplicates > 0) {
+            warnings.add("已忽略 " + duplicates + " 条与现有结构重复的候选");
+        }
+        if (candidates.isEmpty()) {
+            throw new BizException("AI 返回的" + childType + "候选全部无效或重复，请调整输入后重试");
+        }
+        return new FmeaAiStructureDraft(request.kind(), context.header().getProjectId(),
+                context.header().getFmeaType(), context.focus().getId(), context.focus().getName(),
+                childType, candidates, warnings, visionService.model());
+    }
+
+    /** 用户勾选结构候选后写入 fmea_structure；子节点类型由服务端按父节点推导。 */
+    public Map<String, Object> applyStructures(Long projectId, String type,
+                                               FmeaAiStructureApplyRequest request) {
+        return fmeaService.applyAiStructures(projectId, type, request);
     }
 
     public String resolveAp(FmeaAiScoreRequest request) {
         return apMatrixService.lookup(request.severity(), request.occurrence(), request.detection());
-    }
-
-    public Map<String, Object> confirm(Long projectId, String type, FmeaAiConfirmRequest request) {
-        return fmeaService.confirmAiDraft(projectId, type, request);
     }
 
     /** 只采纳功能/特性：不创建失效行。 */
@@ -413,8 +374,9 @@ public class FmeaAiService {
     /**
      * 画布轻量菜单：生成 + 写入一次完成。
      *
-     * <p>所有 AI 调用先完成，再进入 {@link FmeaService} 的事务写入；
-     * AI 失败不会留下半成品，写入失败也不会把 AI 调用卷进数据库事务。</p>
+     * <p>复用单类型节点 / 结构层 / 功能特性三层已有的生成能力；只有写入
+     * 交给 {@link FmeaService#applyAiInlineNodes}，由它实现“空字段回填、
+     * 否则复制失效链新增行”的语义。</p>
      */
     public FmeaAiInlineResult inline(Long projectId, String type, FmeaAiInlineRequest request) {
         Context context = requireContext(projectId, type, request.structureId());
@@ -423,44 +385,50 @@ public class FmeaAiService {
                     inlineStructures(context, request.layer());
             case FUNCTION -> inlineFunction(context);
             case CHARACTERISTIC -> inlineCharacteristics(context);
-            case FAILURE -> inlineFailures(context);
-            case CAUSE -> inlineCauses(context, request);
-            case EFFECT -> inlineEffects(context, request);
-            case PREVENTION, DETECTION -> inlineControls(context, request);
+            case FAILURE, CAUSE, EFFECT, PREVENTION, DETECTION ->
+                    inlineNodes(context, request);
         };
     }
 
-    /* ------------------------------------------------- 轻量菜单：各层分派 */
-
     private FmeaAiInlineResult inlineStructures(Context context, FmeaAiInlineLayer layer) {
-        String childType = expectedStructureChild(context.header().getFmeaType(),
-                context.focus().getNodeType(), layer);
-        StructureParse parsed = inferStructures(context, layer, childType);
-        FmeaAiInlineWriteResult write = fmeaService.applyInlineStructures(
+        String kind = switch (layer) {
+            case STRUCTURE -> "structureChild";
+            case PROCESS_STEP -> "processStep";
+            case WORK_ELEMENT -> "workElement";
+            default -> throw new BizException("不是结构层生成类型");
+        };
+        FmeaAiStructureDraft draft = inferStructures(context.header().getProjectId(),
+                context.header().getFmeaType(),
+                new FmeaAiStructureRequest(context.focus().getId(), kind));
+        List<FmeaAiStructureApplyRequest.Item> items = draft.candidates().stream()
+                .map(candidate -> new FmeaAiStructureApplyRequest.Item(
+                        candidate.name(), candidate.category()))
+                .toList();
+        Map<String, Object> write = fmeaService.applyAiStructures(
                 context.header().getProjectId(), context.header().getFmeaType(),
-                context.focus().getId(), childType, parsed.candidates());
-        List<String> messages = new ArrayList<>(parsed.warnings());
-        messages.addAll(write.messages());
-        return new FmeaAiInlineResult(layer, write.created(), write.filled(), write.skipped(),
-                write.structureIds(), List.of(), List.of(), List.of(), write.labels(), messages,
-                visionService.model());
+                new FmeaAiStructureApplyRequest(context.focus().getId(), items));
+        return new FmeaAiInlineResult(layer, intValue(write, "created"), 0,
+                intValue(write, "skipped"), longList(write, "nodeIds"), null, null, null,
+                draft.candidates().stream().map(FmeaAiStructureDraft.Candidate::name).toList(),
+                draft.warnings(), draft.model());
     }
 
     private FmeaAiInlineResult inlineFunction(Context context) {
         FmeaAiFunctionDraft draft = inferFunctions(context.header().getProjectId(),
                 context.header().getFmeaType(), context.focus().getId());
         FmeaAiFunctionDraft.FunctionCandidate first = draft.functions().getFirst();
-        FmeaAiInlineWriteResult write = fmeaService.applyInlineFunction(
+        Map<String, Object> write = fmeaService.applyAiProfile(
                 context.header().getProjectId(), context.header().getFmeaType(),
-                context.focus().getId(), first);
+                new FmeaAiProfileRequest(context.focus().getId(), first.functionDesc(),
+                        first.functionCategory(), first.requirement(), List.of()));
+        boolean applied = Boolean.TRUE.equals(write.get("functionApplied"));
         List<String> messages = new ArrayList<>(draft.warnings());
-        messages.addAll(write.messages());
         if (draft.functions().size() > 1) {
             messages.add("AI 返回 " + draft.functions().size() + " 条功能候选，已采用第 1 条");
         }
-        return new FmeaAiInlineResult(FmeaAiInlineLayer.FUNCTION, write.created(), write.filled(),
-                write.skipped(), List.of(), write.functionStructureIds(), List.of(), List.of(),
-                write.labels(), messages, visionService.model());
+        return new FmeaAiInlineResult(FmeaAiInlineLayer.FUNCTION, applied ? 1 : 0, 0,
+                applied ? 0 : 1, null, applied ? List.of(context.focus().getId()) : null,
+                null, null, List.of(first.functionDesc()), messages, draft.model());
     }
 
     private FmeaAiInlineResult inlineCharacteristics(Context context) {
@@ -484,360 +452,53 @@ public class FmeaAiService {
         }
         FmeaAiCharacteristicDraft draft = inferCharacteristics(projectId, type, structureId,
                 new FmeaAiFunctionSelectionRequest(List.of(function)));
-        List<FmeaAiDraft.Characteristic> characteristics = draft.characteristics().stream()
-                .map(candidate -> new FmeaAiDraft.Characteristic(candidate.code(),
-                        candidate.charName(), candidate.category(),
-                        candidate.technicalRequirement(), candidate.isSpecial(),
-                        candidate.specialSymbol()))
+        List<FmeaAiCharacteristic> characteristics = draft.characteristics().stream()
+                .map(candidate -> new FmeaAiCharacteristic(candidate.code(), candidate.charName(),
+                        candidate.category(), candidate.technicalRequirement(),
+                        candidate.isSpecial(), candidate.specialSymbol()))
                 .toList();
         Map<String, Object> write = fmeaService.applyAiProfile(projectId, type,
                 new FmeaAiProfileRequest(structureId, function.functionDesc(),
                         function.functionCategory(), function.requirement(), characteristics));
         boolean functionApplied = Boolean.TRUE.equals(write.get("functionApplied"));
         int created = intValue(write, "characteristicsCreated") + (functionApplied ? 1 : 0);
-        int skipped = intValue(write, "characteristicsSkipped");
         messages.addAll(draft.warnings());
-        return new FmeaAiInlineResult(FmeaAiInlineLayer.CHARACTERISTIC, created, 0, skipped,
-                List.of(), functionApplied ? List.of(structureId) : List.of(),
-                longList(write, "characteristicIds"), List.of(),
-                characteristics.stream().map(FmeaAiDraft.Characteristic::charName).toList(),
-                messages, visionService.model());
+        return new FmeaAiInlineResult(FmeaAiInlineLayer.CHARACTERISTIC, created, 0,
+                intValue(write, "characteristicsSkipped"), null,
+                functionApplied ? List.of(structureId) : null,
+                longList(write, "characteristicIds"), null,
+                draft.characteristics().stream()
+                        .map(FmeaAiCharacteristicDraft.CharacteristicCandidate::charName).toList(),
+                messages, draft.model());
     }
 
-    private FmeaAiInlineResult inlineFailures(Context context) {
-        Long projectId = context.header().getProjectId();
-        String type = context.header().getFmeaType();
-        Long structureId = context.focus().getId();
-        List<String> messages = new ArrayList<>();
-        boolean functionMissing = !StringUtils.hasText(context.focus().getFunctionDesc());
-        FmeaAiFunctionSelectionRequest.FunctionRef function;
-        if (functionMissing) {
-            FmeaAiFunctionDraft functionDraft = inferFunctions(projectId, type, structureId);
-            FmeaAiFunctionDraft.FunctionCandidate first = functionDraft.functions().getFirst();
-            function = new FmeaAiFunctionSelectionRequest.FunctionRef(first.functionDesc(),
-                    first.functionCategory(), first.requirement());
-            messages.addAll(functionDraft.warnings());
-            messages.add("已为节点补全功能「" + function.functionDesc() + "」作为失效推导上下文");
-        } else {
-            function = new FmeaAiFunctionSelectionRequest.FunctionRef(
-                    context.focus().getFunctionDesc().trim(), context.focus().getFunctionCategory(),
-                    context.focus().getRequirement());
-        }
-        List<FmeaAiFailureRequest.SelectedCharacteristic> characteristics =
-                context.characteristics().stream()
-                        .map(item -> new FmeaAiFailureRequest.SelectedCharacteristic(
-                                function.functionDesc(), new FmeaAiDraft.Characteristic(
-                                item.getCode(), item.getDescription(), item.getCategory(),
-                                item.getTechnicalRequirement(),
-                                StringUtils.hasText(item.getSpecialSymbol()),
-                                item.getSpecialSymbol())))
-                        .toList();
-        FmeaAiDraft draft = inferFailures(projectId, type, structureId,
-                new FmeaAiFailureRequest(List.of(function), characteristics));
-        List<FmeaAiDraft.Candidate> usable = filterUsable(draft.candidates(), 5);
-        int incomplete = (int) draft.candidates().stream()
-                .filter(candidate -> !completeScore(candidate)).count();
-        if (usable.isEmpty()) {
-            throw new BizException("AI 返回的失效链缺少完整 S/O/D，请补充节点信息后重试");
-        }
-        Map<String, Object> write = fmeaService.confirmAiDraft(projectId, type,
-                new FmeaAiConfirmRequest(usable));
-        messages.addAll(draft.warnings());
-        if (incomplete > 0) {
-            messages.add("已跳过 " + incomplete + " 条 S/O/D 不完整的候选");
-        }
-        if (draft.candidates().size() > 5) {
-            messages.add("最多一次写入 5 条失效链，其余候选未写入");
-        }
-        List<String> labels = usable.stream().map(FmeaAiDraft.Candidate::failureMode)
-                .filter(StringUtils::hasText).distinct().toList();
-        return new FmeaAiInlineResult(FmeaAiInlineLayer.FAILURE,
-                intValue(write, "rowsCreated"), 0,
-                intValue(write, "rowsSkipped") + incomplete, List.of(),
-                functionMissing ? List.of(structureId) : List.of(), List.of(),
-                longList(write, "rowIds"), labels, messages, visionService.model());
-    }
-
-    private FmeaAiInlineResult inlineCauses(Context context, FmeaAiInlineRequest request) {
-        if ("PFMEA".equals(context.header().getFmeaType())) {
-            throw new BizException("PFMEA 不提供 AI 原因推导");
-        }
-        if (!StringUtils.hasText(context.focus().getFunctionDesc())) {
-            throw new BizException("请先补全当前节点的功能，再推导失效原因");
-        }
-        FmeaRow row = requireInlineRow(context, request.rowId(), request.label());
-        String failureMode = cleanText(row.getFmDesc(), 1000);
-        if (!StringUtils.hasText(failureMode)) {
-            throw new BizException("请先填写失效模式");
-        }
-        List<String> messages = new ArrayList<>();
-        FmeaAiDraft draft = inferCauses(context.header().getProjectId(),
-                context.header().getFmeaType(), new FmeaAiCauseRequest(context.focus().getId(),
-                        failureMode, row.getSeverity()));
-        List<FmeaAiDraft.Candidate> usable = filterUsable(draft.candidates(), 5);
-        int incomplete = (int) draft.candidates().stream()
-                .filter(candidate -> !completeScore(candidate)).count();
-        if (usable.isEmpty()) {
-            throw new BizException("AI 返回的原因缺少完整 S/O/D，请补充失效模式后重试");
-        }
-        Map<String, Object> write = fmeaService.confirmAiDraft(
+    private FmeaAiInlineResult inlineNodes(Context context, FmeaAiInlineRequest request) {
+        String kind = switch (request.layer()) {
+            case FAILURE -> "failureMode";
+            case CAUSE -> "failureCause";
+            case EFFECT -> "failureEffect";
+            case PREVENTION -> "preventionControl";
+            case DETECTION -> "detectionControl";
+            default -> throw new BizException("不是分析节点生成类型");
+        };
+        String failureMode = request.layer() == FmeaAiInlineLayer.CAUSE
+                || request.layer() == FmeaAiInlineLayer.EFFECT ? request.label() : null;
+        FmeaAiNodeDraft draft = inferNodes(context.header().getProjectId(),
+                context.header().getFmeaType(), new FmeaAiNodeRequest(
+                        context.focus().getId(), request.rowId(), kind, failureMode));
+        List<FmeaAiNodeApplyRequest.Item> items = draft.candidates().stream()
+                .map(candidate -> new FmeaAiNodeApplyRequest.Item(candidate.description(),
+                        candidate.impactScope(), candidate.severity(), candidate.occurrence(),
+                        candidate.detection(), candidate.causeCategory()))
+                .toList();
+        FmeaAiInlineWriteResult write = fmeaService.applyAiInlineNodes(
                 context.header().getProjectId(), context.header().getFmeaType(),
-                new FmeaAiConfirmRequest(usable));
-        messages.addAll(draft.warnings());
-        if (incomplete > 0) {
-            messages.add("已跳过 " + incomplete + " 条 S/O/D 不完整的候选");
-        }
-        if (draft.candidates().size() > 5) {
-            messages.add("最多一次写入 5 条失效原因，其余候选未写入");
-        }
-        List<String> labels = usable.stream().map(FmeaAiDraft.Candidate::causeDescription)
-                .filter(StringUtils::hasText).distinct().toList();
-        return new FmeaAiInlineResult(FmeaAiInlineLayer.CAUSE,
-                intValue(write, "rowsCreated"), 0,
-                intValue(write, "rowsSkipped") + incomplete, List.of(), List.of(), List.of(),
-                longList(write, "rowIds"), labels, messages, visionService.model());
-    }
-
-    private FmeaAiInlineResult inlineEffects(Context context, FmeaAiInlineRequest request) {
-        FmeaRow row = requireInlineRow(context, request.rowId(), request.label());
-        String failureMode = cleanText(row.getFmDesc(), 1000);
-        if (!StringUtils.hasText(failureMode)) {
-            throw new BizException("请先填写失效模式");
-        }
-        EffectParse parsed = inferEffects(context, row, failureMode);
-        FmeaAiInlineWriteResult write = fmeaService.applyInlineEffects(
-                context.header().getProjectId(), context.header().getFmeaType(),
-                context.focus().getId(), row.getId(), parsed.effects());
-        List<String> messages = new ArrayList<>(parsed.warnings());
-        messages.addAll(write.messages());
-        return new FmeaAiInlineResult(FmeaAiInlineLayer.EFFECT, write.created(), write.filled(),
-                write.skipped(), List.of(), List.of(), List.of(), write.rowIds(), write.labels(),
-                messages, visionService.model());
-    }
-
-    private FmeaAiInlineResult inlineControls(Context context, FmeaAiInlineRequest request) {
-        FmeaRow row = requireInlineRow(context, request.rowId(), request.label());
-        if (!StringUtils.hasText(row.getFcDesc())) {
-            throw new BizException("请先填写失效原因");
-        }
-        ControlParse parsed = inferControls(context, row, request.layer());
-        FmeaAiInlineWriteResult write = fmeaService.applyInlineControls(
-                context.header().getProjectId(), context.header().getFmeaType(),
-                context.focus().getId(), row.getId(), request.layer(), parsed.controls());
-        List<String> messages = new ArrayList<>(parsed.warnings());
+                new FmeaAiNodeApplyRequest(context.focus().getId(), request.rowId(), kind, items));
+        List<String> messages = new ArrayList<>(draft.warnings());
         messages.addAll(write.messages());
         return new FmeaAiInlineResult(request.layer(), write.created(), write.filled(),
-                write.skipped(), List.of(), List.of(), List.of(), write.rowIds(), write.labels(),
-                messages, visionService.model());
-    }
-
-    /* ------------------------------------------------- 轻量菜单：候选解析 */
-
-    private StructureParse inferStructures(Context context, FmeaAiInlineLayer layer,
-                                           String childType) {
-        JsonNode root = visionService.complete(STRUCTURE_SYSTEM_PROMPT,
-                structurePrompt(context, layer, childType));
-        JsonNode array = root.isArray() ? root : root.path("nodes");
-        if (!array.isArray() || array.isEmpty()) {
-            throw new BizException("AI 没有返回结构候选，请补充当前节点信息后重试");
-        }
-        Set<String> existing = context.structures().stream()
-                .filter(node -> context.focus().getId().equals(node.getParentId()))
-                .map(node -> normalizeKey(node.getName()))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<FmeaAiStructureDraft.StructureCandidate> candidates = new ArrayList<>();
-        List<String> warnings = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        int duplicates = 0;
-        for (JsonNode node : iterable(array)) {
-            if (candidates.size() >= 8) {
-                break;
-            }
-            String name = cleanText(node.path("name").asText(""), 200);
-            if (!StringUtils.hasText(name)) {
-                continue;
-            }
-            String key = normalizeKey(name);
-            if (existing.contains(key) || !seen.add(key)) {
-                duplicates++;
-                continue;
-            }
-            candidates.add(new FmeaAiStructureDraft.StructureCandidate(name,
-                    cleanText(node.path("workElementCategory").asText(""), 32),
-                    cleanText(node.path("rationale").asText(""), 500)));
-        }
-        if (duplicates > 0) {
-            warnings.add("已忽略 " + duplicates + " 个与现有子节点重复或同名的候选");
-        }
-        if (candidates.isEmpty()) {
-            throw new BizException("AI 返回的结构候选全部无效或重复，请调整节点信息后重试");
-        }
-        return new StructureParse(candidates, warnings);
-    }
-
-    private EffectParse inferEffects(Context context, FmeaRow row, String failureMode) {
-        JsonNode root = visionService.complete(EFFECT_SYSTEM_PROMPT,
-                effectPrompt(context, row, failureMode));
-        JsonNode array = root.isArray() ? root : root.path("effects");
-        if (!array.isArray() || array.isEmpty()) {
-            throw new BizException("AI 没有返回失效影响候选，请补充失效模式后重试");
-        }
-        Set<String> existing = context.rows().stream()
-                .filter(item -> context.focus().getId().equals(item.getStructureId()))
-                .filter(item -> normalizeKey(failureMode).equals(normalizeKey(item.getFmDesc())))
-                .map(item -> normalizeKey(item.getFeDesc()))
-                .filter(StringUtils::hasText)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<FmeaAiEffectDraft.EffectCandidate> effects = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        int duplicates = 0;
-        for (JsonNode node : iterable(array)) {
-            if (effects.size() >= 3) {
-                break;
-            }
-            String description = cleanText(node.path("description")
-                    .asText(node.path("effectDescription").asText("")), 1000);
-            if (!StringUtils.hasText(description)) {
-                continue;
-            }
-            String key = normalizeKey(description);
-            if (existing.contains(key) || !seen.add(key)) {
-                duplicates++;
-                continue;
-            }
-            String level = strictEffectLevel(node.path("effectLevel").asText(""));
-            if (level == null) {
-                level = normalizeEffectLevel(node.path("effectLevel").asText(""));
-            }
-            String impact = cleanText(node.path("impactScope").asText(""), 32);
-            if (!StringUtils.hasText(impact)) {
-                impact = impactScope(level);
-            }
-            Integer severity = firstScore(node.path("severity"), row.getSeverity());
-            effects.add(new FmeaAiEffectDraft.EffectCandidate(level, description, impact,
-                    severity, cleanText(node.path("rationale").asText(""), 500)));
-        }
-        List<String> warnings = new ArrayList<>();
-        if (duplicates > 0) {
-            warnings.add("已忽略 " + duplicates + " 条与现有 FE 重复或为空的候选");
-        }
-        if (effects.isEmpty()) {
-            throw new BizException("AI 返回的失效影响候选全部无效或重复，请调整失效模式后重试");
-        }
-        return new EffectParse(effects, warnings);
-    }
-
-    private ControlParse inferControls(Context context, FmeaRow row, FmeaAiInlineLayer layer) {
-        boolean prevention = layer == FmeaAiInlineLayer.PREVENTION;
-        JsonNode root = visionService.complete(CONTROL_SYSTEM_PROMPT,
-                controlPrompt(context, row, layer));
-        JsonNode array = root.isArray() ? root : root.path("controls");
-        if (!array.isArray() || array.isEmpty()) {
-            throw new BizException("AI 没有返回措施候选，请补充失效原因后重试");
-        }
-        String fm = normalizeKey(row.getFmDesc());
-        String fc = normalizeKey(row.getFcDesc());
-        Set<String> existing = context.rows().stream()
-                .filter(item -> context.focus().getId().equals(item.getStructureId()))
-                .filter(item -> fm.equals(normalizeKey(item.getFmDesc())))
-                .filter(item -> fc.equals(normalizeKey(item.getFcDesc())))
-                .map(item -> normalizeKey(prevention ? item.getPcDesc() : item.getDcDesc()))
-                .filter(StringUtils::hasText)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Integer fallbackScore = prevention ? row.getOccurrence() : row.getDetection();
-        List<FmeaAiControlDraft.ControlCandidate> controls = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        int duplicates = 0;
-        for (JsonNode node : iterable(array)) {
-            if (controls.size() >= 3) {
-                break;
-            }
-            String description = cleanText(node.path("description").asText(""), 1000);
-            if (!StringUtils.hasText(description)) {
-                continue;
-            }
-            String key = normalizeKey(description);
-            if (existing.contains(key) || !seen.add(key)) {
-                duplicates++;
-                continue;
-            }
-            Integer score = firstScore(node.path("score"), fallbackScore);
-            controls.add(new FmeaAiControlDraft.ControlCandidate(description, score,
-                    cleanText(node.path("rationale").asText(""), 500)));
-        }
-        List<String> warnings = new ArrayList<>();
-        if (duplicates > 0) {
-            warnings.add("已忽略 " + duplicates + " 条与现有措施重复或为空的候选");
-        }
-        if (controls.isEmpty()) {
-            throw new BizException("AI 返回的措施候选全部无效或重复，请调整失效原因后重试");
-        }
-        return new ControlParse(controls, warnings);
-    }
-
-    /* ------------------------------------------------- 轻量菜单：辅助 */
-
-    private String expectedStructureChild(String fmeaType, String parentType,
-                                          FmeaAiInlineLayer layer) {
-        if ("DFMEA".equals(fmeaType)) {
-            if (layer != FmeaAiInlineLayer.STRUCTURE) {
-                throw new BizException("DFMEA 结构生成请使用「AI 下级」");
-            }
-            if ("系统".equals(parentType)) {
-                return "子系统";
-            }
-            if ("子系统".equals(parentType)) {
-                return "零件";
-            }
-            throw new BizException("「" + parentType + "」已是 DFMEA 结构末级，不能再生成下级");
-        }
-        if (layer == FmeaAiInlineLayer.PROCESS_STEP) {
-            if (!"过程项".equals(parentType)) {
-                throw new BizException("「AI 工序」只能在过程项上使用");
-            }
-            return "过程步骤";
-        }
-        if (layer == FmeaAiInlineLayer.WORK_ELEMENT) {
-            if (!"过程步骤".equals(parentType)) {
-                throw new BizException("「AI 要素」只能在过程步骤上使用");
-            }
-            return "工作要素";
-        }
-        throw new BizException("PFMEA 请使用「AI 工序」或「AI 要素」");
-    }
-
-    private FmeaRow requireInlineRow(Context context, Long rowId, String label) {
-        FmeaRow row = rowId == null ? null : rowMapper.selectById(rowId);
-        if (row != null && (!context.header().getId().equals(row.getFmeaId())
-                || !context.focus().getId().equals(row.getStructureId()))) {
-            row = null;
-        }
-        if (row == null) {
-            String needle = cleanText(label, 1000);
-            row = context.rows().stream()
-                    .filter(item -> context.focus().getId().equals(item.getStructureId()))
-                    .filter(item -> StringUtils.hasText(needle)
-                            && normalizeKey(needle).equals(normalizeKey(item.getFmDesc())))
-                    .findFirst().orElse(null);
-        }
-        if (row == null) {
-            throw new BizException("找不到该节点对应的分析行，请刷新画布后重试");
-        }
-        return row;
-    }
-
-    private List<FmeaAiDraft.Candidate> filterUsable(List<FmeaAiDraft.Candidate> candidates,
-                                                     int limit) {
-        return candidates.stream().filter(this::completeScore).limit(limit).toList();
-    }
-
-    private boolean completeScore(FmeaAiDraft.Candidate candidate) {
-        return validScore(candidate.severity()) && validScore(candidate.occurrence())
-                && validScore(candidate.detection());
-    }
-
-    private boolean validScore(Integer value) {
-        return value != null && value >= 1 && value <= 10;
+                write.skipped(), null, null, null, write.rowIds(), write.labels(), messages,
+                draft.model());
     }
 
     private int intValue(Map<String, Object> map, String key) {
@@ -856,640 +517,10 @@ public class FmeaAiService {
                 .toList();
     }
 
-    private FmeaAiDraft collectDraft(String mode, Context context,
-                                     ParsedCandidates parsed) {
-        if (parsed.candidates().isEmpty()) {
-            String detail = parsed.warnings().isEmpty() ? "请调整输入后重试"
-                    : String.join("；", parsed.warnings());
-            throw new BizException("AI 返回的候选无效：" + detail);
-        }
-        List<String> warnings = new ArrayList<>(parsed.warnings());
-        if (parsed.invalidScores() > 0) {
-            warnings.add("已保留 " + parsed.invalidScores() + " 条 S/O/D 不完整的候选，请工程师填写后保存");
-        }
-        if (parsed.apMismatches() > 0) {
-            warnings.add("AI 建议 AP 与 AP 矩阵不一致，已按服务端矩阵重算 "
-                    + parsed.apMismatches() + " 条");
-        }
-        if (parsed.duplicates() > 0) {
-            warnings.add("已忽略 " + parsed.duplicates() + " 条与现有分析重复的候选");
-        }
-        return new FmeaAiDraft(mode, context.header().getProjectId(), context.header().getFmeaType(),
-                context.focus().getId(), context.focus().getName(), parsed.candidates(),
-                warnings, visionService.model());
-    }
-
-    private ParsedCandidates flattenFunctions(JsonNode functions, Context context) {
-        List<FmeaAiDraft.Candidate> candidates = new ArrayList<>();
-        Set<String> existing = existingRowKeys(context.rows());
-        List<String> warnings = new ArrayList<>();
-        int duplicates = 0;
-        int invalidScores = 0;
-        int apMismatches = 0;
-
-        for (JsonNode function : iterable(functions)) {
-            if (candidates.size() >= MAX_CANDIDATES) {
-                break;
-            }
-            String functionDesc = cleanText(function.path("functionName")
-                    .asText(function.path("functionDesc").asText("")), 500);
-            String functionCategory = cleanText(function.path("functionCategory").asText(""), 64);
-            String requirement = cleanText(function.path("requirement").asText(""), 1000);
-            List<FmeaAiDraft.Characteristic> characteristics = parseCharacteristics(
-                    function.path("characteristics"), context);
-            if (!StringUtils.hasText(requirement) && !characteristics.isEmpty()) {
-                requirement = characteristics.getFirst().technicalRequirement();
-            }
-
-            for (JsonNode failureModeNode : iterable(function.path("failureModes"))) {
-                if (candidates.size() >= MAX_CANDIDATES) {
-                    break;
-                }
-                String failureMode = cleanText(failureModeNode.path("failureMode").asText(""), 1000);
-                if (!StringUtils.hasText(failureMode)) {
-                    continue;
-                }
-                List<JsonNode> effects = nodes(failureModeNode.path("failureEffects"));
-                List<JsonNode> causes = nodes(failureModeNode.path("failureCauses"));
-                if (effects.isEmpty()) {
-                    effects = List.of(emptyObject());
-                }
-                for (JsonNode effect : effects) {
-                    if (candidates.size() >= MAX_CANDIDATES) {
-                        break;
-                    }
-                    for (JsonNode cause : causes) {
-                        if (candidates.size() >= MAX_CANDIDATES) {
-                            break;
-                        }
-                        String causeDescription = cleanText(cause.path("causeDescription")
-                                .asText(cause.path("fcDesc").asText("")), 1000);
-                        if (!StringUtils.hasText(causeDescription)) {
-                            continue;
-                        }
-                        String key = rowKey(normalizeEffectLevel(effect.path("effectLevel").asText("")),
-                                cleanText(effect.path("description")
-                                        .asText(effect.path("effectDescription").asText("")), 1000),
-                                failureMode, causeDescription);
-                        if (!existing.add(key)) {
-                            duplicates++;
-                            continue;
-                        }
-                        FmeaAiDraft.Candidate candidate = candidate(context, null, null, null,
-                                functionDesc, functionCategory, requirement, characteristics, effect,
-                                failureMode, cause, null, null);
-                        ScoreResult score = score(candidate.severity(), candidate.occurrence(),
-                                candidate.detection(), cause.path("actionPriority").asText(""));
-                        invalidScores += score.invalid() ? 1 : 0;
-                        apMismatches += score.apMismatch() ? 1 : 0;
-                        candidates.add(withAp(candidate, score.ap()));
-                    }
-                }
-            }
-        }
-        if (candidates.isEmpty() && duplicates == 0) {
-            warnings.add("AI 返回的结构不符合 functions → failureModes → causes 规范");
-        }
-        return new ParsedCandidates(candidates, warnings, duplicates, invalidScores, apMismatches);
-    }
-
     /**
      * PFMEA 结构 3：工作要素先于失效链解析，保证每条分析行都能挂到 4M 子节点。
      * FE 必须具备 LINE/PLANT/USER 三层，缺失时整组拒绝，避免厂内影响配整车严重度。
      */
-    private ParsedCandidates flattenWorkElements(JsonNode root, JsonNode workElements,
-                                                 Context context) {
-        List<FmeaAiDraft.Candidate> candidates = new ArrayList<>();
-        Set<String> existing = existingRowKeys(context.rows());
-        List<String> warnings = new ArrayList<>();
-        String processStepFunction = cleanText(root.path("processStepFunction").asText(""), 1000);
-        int duplicates = 0;
-        int invalidScores = 0;
-        int apMismatches = 0;
-        int incompleteEffects = 0;
-
-        for (JsonNode element : iterable(workElements)) {
-            if (candidates.size() >= MAX_CANDIDATES) {
-                break;
-            }
-            String workElementName = cleanText(element.path("elementName").asText(""), 200);
-            if (!StringUtils.hasText(workElementName)) {
-                continue;
-            }
-            CauseType elementType = normalizeCauseType(
-                    element.path("elementCategory").asText(""));
-            String workElementFunction = cleanText(
-                    element.path("elementFunction").asText(""), 1000);
-            for (JsonNode failureModeNode : iterable(element.path("failureModes"))) {
-                if (candidates.size() >= MAX_CANDIDATES) {
-                    break;
-                }
-                String failureMode = cleanText(failureModeNode.path("failureMode").asText(""), 1000);
-                if (!StringUtils.hasText(failureMode)) {
-                    continue;
-                }
-                List<FmeaAiDraft.Characteristic> characteristics = parseCharacteristics(
-                        failureModeNode.path("characteristics"), context);
-                Map<String, JsonNode> effectsByLevel = new LinkedHashMap<>();
-                for (JsonNode effect : iterable(failureModeNode.path("failureEffects"))) {
-                    String level = strictEffectLevel(effect.path("effectLevel").asText(""));
-                    if (level != null) {
-                        effectsByLevel.putIfAbsent(level, effect);
-                    }
-                }
-                if (!effectsByLevel.keySet().containsAll(List.of("LINE", "PLANT", "USER"))) {
-                    incompleteEffects++;
-                    continue;
-                }
-                List<JsonNode> causes = nodes(failureModeNode.path("failureCauses"));
-                for (String level : List.of("LINE", "PLANT", "USER")) {
-                    if (candidates.size() >= MAX_CANDIDATES) {
-                        break;
-                    }
-                    JsonNode effect = effectsByLevel.get(level);
-                    for (JsonNode cause : causes) {
-                        if (candidates.size() >= MAX_CANDIDATES) {
-                            break;
-                        }
-                        String causeDescription = cleanText(cause.path("causeDescription").asText(""), 1000);
-                        if (!StringUtils.hasText(causeDescription)) {
-                            continue;
-                        }
-                        String effectDescription = cleanText(effect.path("description").asText(""), 1000);
-                        String key = rowKey(level, effectDescription, failureMode, causeDescription);
-                        if (!existing.add(key)) {
-                            duplicates++;
-                            continue;
-                        }
-                        FmeaAiDraft.Candidate candidate = candidate(context, workElementName,
-                                elementType.code(), processStepFunction, workElementFunction,
-                                "主要功能", workElementFunction, characteristics, effect, failureMode,
-                                cause, null, elementType.code());
-                        ScoreResult score = score(candidate.severity(), candidate.occurrence(),
-                                candidate.detection(), cause.path("actionPriority").asText(""));
-                        invalidScores += score.invalid() ? 1 : 0;
-                        apMismatches += score.apMismatch() ? 1 : 0;
-                        candidates.add(withAp(candidate, score.ap()));
-                    }
-                }
-            }
-        }
-        if (incompleteEffects > 0) {
-            warnings.add("已拒绝 " + incompleteEffects
-                    + " 组缺少 LINE/PLANT/USER 三层影响的失效模式");
-        }
-        if (candidates.isEmpty() && duplicates == 0) {
-            warnings.add("AI 返回的结构不符合 workElements → failureModes → effects/causes 规范");
-        }
-        return new ParsedCandidates(candidates, warnings, duplicates, invalidScores, apMismatches);
-    }
-
-    private ParsedCandidates flattenCauses(JsonNode causes, Context context, String failureMode,
-                                           Integer requestSeverity) {
-        List<FmeaAiDraft.Candidate> candidates = new ArrayList<>();
-        Set<String> existing = existingRowKeys(context.rows());
-        int duplicates = 0;
-        int invalidScores = 0;
-        int apMismatches = 0;
-        FmeaRow matching = context.rows().stream()
-                .filter(row -> failureMode.equalsIgnoreCase(safe(row.getFmDesc())))
-                .findFirst().orElse(null);
-        Integer severity = requestSeverity != null ? requestSeverity : matching == null
-                ? null : matching.getSeverity();
-        String effect = matching == null ? "" : cleanText(matching.getFeDesc(), 1000);
-        String impactScope = matching == null ? null : matching.getImpactScope();
-
-        for (JsonNode cause : iterable(causes)) {
-            if (candidates.size() >= MAX_CANDIDATES) {
-                break;
-            }
-            String causeDescription = cleanText(cause.path("causeDescription").asText(""), 1000);
-            if (!StringUtils.hasText(causeDescription)) {
-                continue;
-            }
-            String key = rowKey(impactScope, effect, failureMode, causeDescription);
-            if (!existing.add(key)) {
-                duplicates++;
-                continue;
-            }
-            JsonNode effectNode = emptyObject();
-            FmeaAiDraft.Candidate candidate = candidate(context, null, null, null,
-                    safe(context.focus().getFunctionDesc()), safe(context.focus().getFunctionCategory()),
-                    safe(context.focus().getRequirement()), existingCharacteristics(context),
-                    effectNode, failureMode, cause, severity, null);
-            candidate = new FmeaAiDraft.Candidate(candidate.structureId(),
-                    candidate.workElementName(), candidate.workElementCategory(),
-                    candidate.processStepFunction(), candidate.functionDesc(),
-                    candidate.functionCategory(), candidate.requirement(), candidate.characteristics(),
-                    candidate.effectLevel(), impactScope, effect, candidate.severity(),
-                    candidate.failureMode(), candidate.causeType(), candidate.causeCategory(),
-                    candidate.causeDescription(), candidate.preventionControls(),
-                    candidate.occurrence(), candidate.detectionControls(), candidate.detection(),
-                    candidate.actionPriority(), candidate.suggestedOptimization(),
-                    candidate.actionType(), candidate.rationale());
-            ScoreResult score = score(candidate.severity(), candidate.occurrence(),
-                    candidate.detection(), cause.path("actionPriority").asText(""));
-            invalidScores += score.invalid() ? 1 : 0;
-            apMismatches += score.apMismatch() ? 1 : 0;
-            candidates.add(withAp(candidate, score.ap()));
-        }
-        return new ParsedCandidates(candidates, new ArrayList<>(), duplicates, invalidScores, apMismatches);
-    }
-
-    private FmeaAiDraft.Candidate candidate(Context context, String workElementName,
-                                            String workElementCategory, String processStepFunction,
-                                            String functionDesc, String functionCategory, String requirement,
-                                            List<FmeaAiDraft.Characteristic> characteristics,
-                                            JsonNode effect, String failureMode,
-                                            JsonNode cause, Integer fallbackSeverity,
-                                            String fallbackCauseType) {
-        String level = normalizeEffectLevel(effect.path("effectLevel").asText(""));
-        String effectDescription = cleanText(effect.path("description")
-                .asText(effect.path("effectDescription").asText("")), 1000);
-        Integer severity = firstScore(effect.path("severity"), fallbackSeverity);
-        Integer occurrence = firstScore(cause.path("occurrence"), null);
-        Integer detection = firstScore(cause.path("detection"), null);
-        String rawCauseType = cause.path("causeType").asText("");
-        CauseType causeType = normalizeCauseType(StringUtils.hasText(rawCauseType)
-                ? rawCauseType : fallbackCauseType);
-        String suggestion = cleanText(cause.path("suggestedAction")
-                .asText(cause.path("suggestedOptimization").asText("")), 1000);
-        String actionType = normalizeActionType(cause.path("actionType").asText(""));
-        String rationale = cleanText(cause.path("rationale").asText(""), 500);
-        return new FmeaAiDraft.Candidate(context.focus().getId(),
-                blankToNull(cleanText(workElementName, 200)),
-                blankToNull(cleanText(workElementCategory, 32)),
-                blankToNull(cleanText(processStepFunction, 1000)), cleanText(functionDesc, 500),
-                cleanText(functionCategory, 64), cleanText(requirement, 1000), characteristics,
-                level, impactScope(level), effectDescription, severity, failureMode,
-                causeType.code(), causeType.label(), cleanText(cause.path("causeDescription")
-                .asText(""), 1000), cleanText(cause.path("preventionControls").asText(""), 1000),
-                occurrence, cleanText(cause.path("detectionControls").asText(""), 1000),
-                detection, null, suggestion, actionType, rationale);
-    }
-
-    private FmeaAiDraft.Candidate withAp(FmeaAiDraft.Candidate candidate, String ap) {
-        return new FmeaAiDraft.Candidate(candidate.structureId(), candidate.workElementName(),
-                candidate.workElementCategory(), candidate.processStepFunction(),
-                candidate.functionDesc(), candidate.functionCategory(), candidate.requirement(),
-                candidate.characteristics(), candidate.effectLevel(), candidate.impactScope(),
-                candidate.effectDescription(), candidate.severity(), candidate.failureMode(),
-                candidate.causeType(), candidate.causeCategory(), candidate.causeDescription(),
-                candidate.preventionControls(), candidate.occurrence(), candidate.detectionControls(),
-                candidate.detection(), ap, candidate.suggestedOptimization(), candidate.actionType(),
-                candidate.rationale());
-    }
-
-    private List<FmeaAiDraft.Characteristic> parseCharacteristics(JsonNode array, Context context) {
-        List<FmeaAiDraft.Characteristic> result = new ArrayList<>();
-        Set<String> names = new LinkedHashSet<>();
-        for (JsonNode raw : iterable(array)) {
-            String name = cleanText(raw.path("charName").asText(raw.path("description").asText("")), 1000);
-            if (!StringUtils.hasText(name) || !names.add(normalizeKey(name))) {
-                continue;
-            }
-            boolean special = raw.path("isSpecial").asBoolean(false);
-            String symbol = cleanText(raw.path("specialSymbol").asText(""), 32);
-            String category = raw.path("charType").asText(
-                    raw.path("category").asText(defaultCharacteristicCategory(context)));
-            result.add(new FmeaAiDraft.Characteristic(
-                    cleanText(raw.path("code").asText(""), 64), name,
-                    cleanText(category, 64),
-                    cleanText(raw.path("targetValue").asText(
-                            raw.path("technicalRequirement").asText("")), 1000),
-                    special, StringUtils.hasText(symbol) ? symbol : special ? "CC/SC" : null));
-        }
-        return result;
-    }
-
-    private List<FmeaAiDraft.Characteristic> existingCharacteristics(Context context) {
-        return context.characteristics().stream().map(item ->
-                new FmeaAiDraft.Characteristic(item.getCode(), item.getDescription(), item.getCategory(),
-                        item.getTechnicalRequirement(), StringUtils.hasText(item.getSpecialSymbol()),
-                        item.getSpecialSymbol())).toList();
-    }
-
-    private String pfmeaAnalysisPrompt(Context context) {
-        return """
-                请针对以下汽车电子制造工序，生成严格符合 AIAG-VDA 七步法规范的 PFMEA 候选分析树。
-
-                【输入节点信息】
-                - 过程项（结构1）: %s
-                - 过程步骤（结构2）: %s
-                - 工艺核心要求: %s
-                - 特别关注要求: %s
-                - 上级结构链: %s
-                - PFD工序信息: %s
-                - 已有特性: %s
-                - 已有失效模式/原因: %s
-
-                【推导硬性准则，违反将判定为无效结果】
-                1. 完整结构树：必须拆解出结构3工作要素，只允许 MAN、MACHINE、MATERIAL、METHOD、ENVIRONMENT，
-                   并为每个工作要素给出功能3。
-                2. 三层失效影响：每个失效模式必须完整给出 LINE、PLANT、USER 三层影响，
-                   不得只写本工位；S 按最高影响等级对应的 AIAG-VDA 1-10 标准评估。
-                3. 特性必须声明 charType=PRODUCT|PROCESS；阻值精度、关键尺寸、安全/法规特性等
-                   应标记 isSpecial=true，并给出 code。
-                4. 每个原因必须给出 PC、O、DC、D、AP 对照值，并给出步骤6建议措施 suggestedAction。
-                5. 信息不足时只给指标方向，不得编造设备型号、材料牌号、公差、客户或试验结果。
-
-                【S/O/D评分准则】
-                %s
-
-                【输出严格 JSON】
-                只返回以下 JSON 对象，不要输出解释、Markdown 或代码块：
-                {
-                  "processItem": "过程项名称",
-                  "processStep": "过程步骤名称",
-                  "processStepFunction": "功能2：过程步骤应完成的作用",
-                  "workElements": [
-                    {
-                      "elementName": "结构3：4M工作要素名称",
-                      "elementCategory": "MAN|MACHINE|MATERIAL|METHOD|ENVIRONMENT",
-                      "elementFunction": "功能3：工作要素作用",
-                      "failureModes": [
-                        {
-                          "failureMode": "失效模式",
-                          "characteristics": [
-                            {
-                              "code": "CC/SC或特性编号",
-                              "charName": "特性名称",
-                              "charType": "PRODUCT|PROCESS",
-                              "isSpecial": true,
-                              "targetValue": "规格或指标方向"
-                            }
-                          ],
-                          "failureEffects": [
-                            {"effectLevel": "LINE", "description": "本工位及下工步后果", "severity": 5},
-                            {"effectLevel": "PLANT", "description": "客户工厂后果", "severity": 7},
-                            {"effectLevel": "USER", "description": "终端用户后果", "severity": 8}
-                          ],
-                          "failureCauses": [
-                            {
-                              "causeDescription": "根因",
-                              "preventionControls": "建议预防控制",
-                              "occurrence": 5,
-                              "detectionControls": "建议探测控制",
-                              "detection": 3,
-                              "actionPriority": "H|M|L",
-                              "suggestedAction": "步骤6优化建议",
-                              "actionType": "预防|探测",
-                              "rationale": "评分与控制建议依据"
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-                """.formatted(firstText(context.header().getTitle(), context.focus().getName(), "过程项"),
-                context.focus().getName(), firstText(context.focus().getFunctionDesc(),
-                        context.focus().getRequirement(), "未填写"),
-                firstText(context.header().getPlanScope(), context.header().getPlanTask(), "无"),
-                parentChain(context), stepContext(context.step()),
-                existingCharacteristicsText(context), existingRowsText(context.rows()), sodCriteria());
-    }
-
-    private String fullAnalysisPrompt(Context context) {
-        return """
-                请针对以下输入节点，生成完整的 AIAG-VDA FMEA 分析候选项：
-                功能/特性 → 失效模式 → 失效影响/严重度 → 失效原因/预防/频度 → 探测/探测度 → AP优先级。
-
-                【上下文信息】
-                - FMEA类型: %s
-                - 产品/工序名称: %s
-                - 节点类型: %s
-                - 功能描述: %s
-                - 功能要求: %s
-                - 特别关注要求: %s
-                - 作用对象/工步描述: %s
-                - 上级链: %s
-                - 直接子节点: %s
-                - PFD工序信息: %s
-                - 已有特性: %s
-                - 已有失效模式/原因: %s
-
-                【S/O/D评分准则】
-                %s
-
-                【输出格式】
-                只返回如下 JSON 对象，不要输出任何其他文字：
-                {
-                  "functions": [
-                    {
-                      "functionName": "功能描述（动词+名词）",
-                      "functionCategory": "主要功能|辅助功能",
-                      "requirement": "可测量要求；信息不足时写指标方向，不编造数值",
-                      "characteristics": [
-                        {
-                          "charName": "产品特性或过程特性",
-                          "category": "产品特性|过程特性",
-                          "isSpecial": false,
-                          "targetValue": "规格标准/公差要求"
-                        }
-                      ],
-                      "failureModes": [
-                        {
-                          "failureMode": "失效模式",
-                          "failureEffects": [
-                            {
-                              "effectLevel": "LINE|PLANT|USER",
-                              "description": "具体后果",
-                              "severity": 8
-                            }
-                          ],
-                          "failureCauses": [
-                            {
-                              "causeType": "MAN|MACHINE|MATERIAL|METHOD|ENVIRONMENT",
-                              "causeDescription": "根因",
-                              "preventionControls": "建议预防控制",
-                              "occurrence": 3,
-                              "detectionControls": "建议探测控制",
-                              "detection": 2,
-                              "actionPriority": "H|M|L",
-                              "suggestedAction": "建议优化措施",
-                              "actionType": "预防|探测",
-                              "rationale": "评分和控制建议依据"
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-                最多 20 条失效原因候选；每个字段不超过 1000 字。
-                """.formatted(context.header().getFmeaType(), context.focus().getName(),
-                context.focus().getNodeType(), safe(context.focus().getFunctionDesc()),
-                safe(context.focus().getRequirement()),
-                firstText(context.header().getPlanScope(), context.header().getPlanTask(), "无"),
-                firstText(context.focus().getFunctionDesc(), context.focus().getRequirement(), "无"),
-                parentChain(context), children(context), stepContext(context.step()),
-                existingCharacteristicsText(context), existingRowsText(context.rows()), sodCriteria());
-    }
-
-    private String causePrompt(Context context, String failureMode, Integer severity) {
-        return """
-                当前工程师在维护 FMEA 失效链，已明确失效模式，请推导可能的原因、控制措施与建议打分。
-
-                【已知节点上下文】
-                - FMEA类型: %s
-                - 工序/零部件: %s
-                - 节点类型: %s
-                - 功能描述: %s
-                - 功能要求: %s
-                - 当前失效模式: %s
-                - 评估的严重度S: %s
-                - 上级链: %s
-                - PFD工序信息: %s
-
-                【S/O/D评分准则】
-                %s
-
-                【推导要求】
-                从人机料法环多角度发掘 2-3 个最典型根因，并给出建议预防控制 PC、
-                探测控制 DC、O/D、AP 对照值和优化措施。不得把建议控制写成已存在事实。
-                只返回 JSON 数组，不要输出任何其他文字：
-                [
-                  {
-                    "causeType": "MAN|MACHINE|MATERIAL|METHOD|ENVIRONMENT",
-                    "causeDescription": "根因",
-                    "preventionControls": "建议预防控制",
-                    "occurrence": 3,
-                    "detectionControls": "建议探测控制",
-                    "detection": 2,
-                    "actionPriority": "H|M|L",
-                    "suggestedAction": "建议优化措施",
-                    "actionType": "预防|探测",
-                    "rationale": "评分依据"
-                  }
-                ]
-                """.formatted(context.header().getFmeaType(), context.focus().getName(),
-                context.focus().getNodeType(), safe(context.focus().getFunctionDesc()),
-                safe(context.focus().getRequirement()), failureMode,
-                severity == null ? "未提供，请按上下文建议" : severity,
-                parentChain(context), stepContext(context.step()), sodCriteria());
-    }
-
-    /* ------------------------------------------------- 轻量菜单：提示词 */
-
-    private String structurePrompt(Context context, FmeaAiInlineLayer layer, String childType) {
-        String rule = switch (layer) {
-            case STRUCTURE -> "DFMEA 结构层级：系统 → 子系统 → 零件；本轮只生成「"
-                    + childType + "」。";
-            case PROCESS_STEP -> "PFMEA 结构层级：过程项 → 过程步骤；本轮只生成「过程步骤」。";
-            case WORK_ELEMENT -> "PFMEA 结构层级：过程步骤 → 工作要素；本轮只生成「工作要素」，"
-                    + "并给出 4M 分类。";
-            default -> "只生成直接下级结构。";
-        };
-        return """
-                请只针对下面这个 FMEA 结构节点，生成直接下级结构候选。
-
-                【节点上下文】
-                - FMEA类型: %s
-                - 当前节点: %s %s
-                - 上级链: %s
-                - 已有直接子节点（不可重复）: %s
-                - 本次要生成的子节点类型: %s
-                - PFD工序信息: %s
-
-                【生成要求】
-                - %s
-                - 名称必须具体，不编造型号、公差、客户或审批信息。
-                - 工作要素的 workElementCategory 只能是 MAN / MACHINE / MATERIAL / METHOD /
-                  ENVIRONMENT 之一；其他层级留空。
-                - 最多 8 条，不重复已有子节点。
-
-                【输出严格 JSON】
-                {"nodes":[{"name":"子节点名称","workElementCategory":"MAN|MACHINE|MATERIAL|METHOD|ENVIRONMENT","rationale":"为什么需要这个子节点"}]}
-                """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
-                context.focus().getName(), parentChain(context), children(context), childType,
-                stepContext(context.step()), rule);
-    }
-
-    private String effectPrompt(Context context, FmeaRow row, String failureMode) {
-        String existing = context.rows().stream()
-                .filter(item -> context.focus().getId().equals(item.getStructureId()))
-                .filter(item -> normalizeKey(failureMode).equals(normalizeKey(item.getFmDesc())))
-                .map(item -> "- FE：" + safe(item.getFeDesc()) + "；S："
-                        + (item.getSeverity() == null ? "未填写" : item.getSeverity()))
-                .collect(Collectors.joining("\n"));
-        if (existing.isBlank()) {
-            existing = "无";
-        }
-        return """
-                请只针对下面这个失效模式，生成失效影响 FE 候选。
-
-                【上下文】
-                - FMEA类型: %s
-                - 节点: %s %s
-                - 功能: %s
-                - 要求: %s
-                - 失效模式: %s
-                - 已有失效影响（不可重复）:
-                %s
-                - PFD工序信息: %s
-
-                【生成要求】
-                - PFMEA 影响覆盖 LINE（本工位/下工步）、PLANT（下游工厂/客户工厂）、
-                  USER（终端用户）；DFMEA 按实际影响层级输出。
-                - 不重复已有 FE；severity 按 AIAG-VDA 1-10 建议，信息不足时只给方向。
-                - 最多 3 条。
-
-                【输出严格 JSON】
-                {"effects":[{"effectLevel":"LINE|PLANT|USER","description":"失效影响描述","impactScope":"本厂|下工序|最终用户","severity":7,"rationale":"评分依据"}]}
-                """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
-                context.focus().getName(), safe(context.focus().getFunctionDesc()),
-                safe(context.focus().getRequirement()), failureMode, existing,
-                stepContext(context.step()));
-    }
-
-    private String controlPrompt(Context context, FmeaRow row, FmeaAiInlineLayer layer) {
-        boolean prevention = layer == FmeaAiInlineLayer.PREVENTION;
-        String label = prevention ? "预防" : "探测";
-        String existing = context.rows().stream()
-                .filter(item -> context.focus().getId().equals(item.getStructureId()))
-                .filter(item -> normalizeKey(row.getFmDesc()).equals(normalizeKey(item.getFmDesc())))
-                .filter(item -> normalizeKey(row.getFcDesc()).equals(normalizeKey(item.getFcDesc())))
-                .map(item -> prevention
-                        ? "- PC：" + safe(item.getPcDesc()) + "；O："
-                        + (item.getOccurrence() == null ? "未填写" : item.getOccurrence())
-                        : "- DC：" + safe(item.getDcDesc()) + "；D："
-                        + (item.getDetection() == null ? "未填写" : item.getDetection()))
-                .collect(Collectors.joining("\n"));
-        if (existing.isBlank()) {
-            existing = "无";
-        }
-        return """
-                请只针对下面这个失效原因，生成%s措施候选。
-
-                【上下文】
-                - FMEA类型: %s
-                - 节点: %s %s
-                - 功能: %s
-                - 失效影响 FE: %s
-                - 失效模式 FM: %s
-                - 失效原因 FC: %s
-                - 现有%s措施（不可重复）:
-                %s
-                - PFD工序信息: %s
-
-                【S/O/D评分准则】
-                %s
-
-                【生成要求】
-                - %s措施只降低%s；不要写成已存在事实。
-                - 不重复已有措施；score 按 AIAG-VDA 1-10 建议。
-                - 最多 3 条。
-
-                【输出严格 JSON】
-                {"controls":[{"description":"措施描述","score":4,"rationale":"评分依据"}]}
-                """.formatted(label, context.header().getFmeaType(),
-                context.focus().getNodeType(), context.focus().getName(),
-                safe(context.focus().getFunctionDesc()), safe(row.getFeDesc()),
-                safe(row.getFmDesc()), safe(row.getFcDesc()), label, existing,
-                stepContext(context.step()), sodCriteria(), label,
-                prevention ? "频度 O" : "探测度 D");
-    }
 
     private Context requireContext(Long projectId, String type, Long structureId) {
         projectAccessService.requireWritableMember(projectId);
@@ -1568,13 +599,348 @@ public class FmeaAiService {
                 .collect(Collectors.joining("\n"));
     }
 
-    private String existingRowsText(List<FmeaRow> rows) {
-        if (rows.isEmpty()) {
-            return "无";
+    /* ------------------------------------------------- 单类型推导：上下文与解析 */
+
+    private FmeaRow findSourceRow(Context context, Long sourceRowId) {
+        if (sourceRowId == null) {
+            return null;
         }
-        return rows.stream().limit(20)
-                .map(row -> "- FM：" + safe(row.getFmDesc()) + "；FC：" + safe(row.getFcDesc()))
-                .collect(Collectors.joining("\n"));
+        return context.rows().stream()
+                .filter(row -> sourceRowId.equals(row.getId()))
+                .filter(row -> context.focus().getId().equals(row.getStructureId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException("上游分析节点不属于当前结构节点"));
+    }
+
+    private boolean matchesParent(NodeKind kind, FmeaRow row, String failureMode,
+                                  String failureCause) {
+        return switch (kind) {
+            case FAILURE_MODE -> true;
+            case FAILURE_EFFECT, FAILURE_CAUSE -> !StringUtils.hasText(failureMode)
+                    || normalizeKey(failureMode).equals(normalizeKey(row.getFmDesc()));
+            case PREVENTION_CONTROL, DETECTION_CONTROL -> !StringUtils.hasText(failureCause)
+                    || normalizeKey(failureCause).equals(normalizeKey(row.getFcDesc()));
+        };
+    }
+
+    private String nodeFieldValue(NodeKind kind, FmeaRow row) {
+        return switch (kind) {
+            case FAILURE_MODE -> row.getFmDesc();
+            case FAILURE_EFFECT -> row.getFeDesc();
+            case FAILURE_CAUSE -> row.getFcDesc();
+            case PREVENTION_CONTROL -> row.getPcDesc();
+            case DETECTION_CONTROL -> row.getDcDesc();
+        };
+    }
+
+    private Set<String> existingNodeKeys(Context context, NodeKind kind, String failureMode,
+                                         String failureCause) {
+        Set<String> result = new LinkedHashSet<>();
+        for (FmeaRow row : context.rows()) {
+            if (!context.focus().getId().equals(row.getStructureId())
+                    || !matchesParent(kind, row, failureMode, failureCause)) {
+                continue;
+            }
+            String value = nodeFieldValue(kind, row);
+            if (StringUtils.hasText(value)) {
+                result.add(normalizeKey(value));
+            }
+        }
+        return result;
+    }
+
+    private String existingNodeList(Context context, NodeKind kind, String failureMode,
+                                    String failureCause) {
+        List<String> values = new ArrayList<>();
+        for (FmeaRow row : context.rows()) {
+            if (!context.focus().getId().equals(row.getStructureId())
+                    || !matchesParent(kind, row, failureMode, failureCause)) {
+                continue;
+            }
+            String value = nodeFieldValue(kind, row);
+            if (StringUtils.hasText(value) && !values.contains(value.trim())) {
+                values.add(value.trim());
+            }
+            if (values.size() >= 12) {
+                break;
+            }
+        }
+        return values.isEmpty() ? "无" : String.join("；", values);
+    }
+
+    private String normalizeImpactScope(String raw) {
+        String text = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if (text.contains("USER") || text.contains("用户") || text.contains("整车")) {
+            return "最终用户";
+        }
+        if (text.contains("PLANT") || text.contains("客户") || text.contains("下工序")
+                || text.contains("工厂")) {
+            return "下工序";
+        }
+        return "本厂";
+    }
+
+    /* ------------------------------------------------- 结构层推导 */
+
+    private String resolveChildNodeType(FmeaStructure focus, boolean pfmea, String kind) {
+        String nodeType = focus.getNodeType() == null ? "" : focus.getNodeType().trim();
+        if ("processStep".equals(kind)) {
+            if (!pfmea) {
+                throw new BizException("AI 工序只适用于 PFMEA");
+            }
+            if (!"过程项".equals(nodeType)) {
+                throw new BizException("请选择过程项节点，再生成工序");
+            }
+            return "过程步骤";
+        }
+        if ("workElement".equals(kind)) {
+            if (!pfmea) {
+                throw new BizException("AI 要素只适用于 PFMEA");
+            }
+            if (!"过程步骤".equals(nodeType)) {
+                throw new BizException("请选择过程步骤节点，再生成工作要素");
+            }
+            return "工作要素";
+        }
+        if (!"structureChild".equals(kind)) {
+            throw new BizException("不支持的推导类型：" + kind);
+        }
+        if (pfmea) {
+            return switch (nodeType) {
+                case "过程项" -> "过程步骤";
+                case "过程步骤" -> "工作要素";
+                default -> throw new BizException("「" + nodeType + "」下不能再分解结构节点");
+            };
+        }
+        return switch (nodeType) {
+            case "系统" -> "子系统";
+            case "子系统" -> "零件";
+            case "零件" -> "特性";
+            default -> throw new BizException("「" + nodeType + "」下不能再分解结构节点");
+        };
+    }
+
+    private String existingChildrenText(Context context) {
+        String text = context.structures().stream()
+                .filter(node -> context.focus().getId().equals(node.getParentId()))
+                .map(FmeaStructure::getName)
+                .filter(StringUtils::hasText)
+                .limit(30)
+                .collect(Collectors.joining("；"));
+        return text.isBlank() ? "无" : text;
+    }
+
+    private String structureSystemPrompt(String kind) {
+        return BASE_SYSTEM_PROMPT + switch (kind) {
+            case "processStep" -> """
+                    本轮只做 PFMEA 结构2 分解：只输出工序（过程步骤）名称与划分依据，
+                    不输出功能、特性、失效或评分。必须输出 4 道尚未列出的工序。
+                    """;
+            case "workElement" -> """
+                    本轮只做 PFMEA 结构3 分解：只输出影响该工序的工作要素名称、4M 分类与依据，
+                    不输出功能、特性、失效或评分。必须输出 4 个尚未列出的工作要素。
+                    """;
+            default -> """
+                    本轮只做 DFMEA 结构分解：只输出下一级结构节点的名称与依据，
+                    不输出功能、特性、失效或评分。必须输出 4 个尚未列出的结构节点。
+                    """;
+        };
+    }
+
+    private String structurePrompt(Context context, String kind, String childType) {
+        String header = """
+                【节点上下文】
+                - FMEA类型：%s
+                - 当前节点：%s %s
+                - 现有功能：%s
+                - 现有要求：%s
+                - 上级链：%s
+                - 已有下级：%s
+                - 计划范围：%s
+                - PFD工序信息：%s
+                """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
+                context.focus().getName(), safe(context.focus().getFunctionDesc()),
+                safe(context.focus().getRequirement()), parentChain(context),
+                existingChildrenText(context),
+                safe(context.header().getPlanScope()), stepContext(context.step()));
+        return header + switch (kind) {
+            case "processStep" -> """
+                    【本轮任务】生成 4 道工序（过程步骤，结构2）
+                    - 把当前过程项代表的制造过程按真实工艺顺序分解，从原材料进厂、包装、入库开始。
+                    - 只补充「已有下级」里还没有的工序，不要一次列完所有细分工序。
+                    - 名称写成“工序动作 + 对象”，例如“原材料进货检验”；不得编造输入中不存在的材料或设备。
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[{"name":"工序名称","rationale":"划分依据"}]}
+                    只输出 4 条。
+                    """;
+            case "workElement" -> """
+                    【本轮任务】生成 4 个工作要素（结构3）
+                    - 根据该工序实际的作业方式，从人、机、料、法、环中选出真正影响工序质量的要素。
+                    - 不是每一类都必须有：手工作业可能只有“人 / 法”，自动化工序可能是“机 / 料 / 法”。
+                    - category 只能填 人|机|料|法|环；只补充已有下级中还没有的要素。
+                    - 优先参考 PFD 工序信息里的设备、测量设备、产品特性和过程特性。
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[{"name":"工作要素名称","category":"人|机|料|法|环","rationale":"为什么它影响本工序"}]}
+                    只输出 4 条。
+                    """;
+            default -> """
+                    【本轮任务】生成 4 个下一级结构（%s）
+                    - 基于当前节点的产品结构和已知功能，按真实产品构成向下分解。
+                    - 只补充已有下级中还没有的结构；不得编造材料牌号或客户要求。
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[{"name":"结构名称","rationale":"分解依据"}]}
+                    只输出 4 条。
+                    """.formatted(childType);
+        };
+    }
+
+    private String parentLabel(NodeKind kind, String failureMode, String failureCause) {
+        return switch (kind) {
+            case FAILURE_MODE -> "当前节点功能";
+            case FAILURE_EFFECT, FAILURE_CAUSE -> "失效模式：" + failureMode;
+            case PREVENTION_CONTROL, DETECTION_CONTROL -> "失效原因：" + failureCause;
+        };
+    }
+
+    /* ------------------------------------------------- 单类型推导：提示词 */
+
+    private String nodePrompt(Context context, NodeKind kind, String failureMode,
+                              String failureCause) {
+        String header = """
+                【节点上下文】
+                - FMEA类型：%s
+                - 节点：%s %s
+                - 现有功能：%s
+                - 功能要求：%s
+                - 已有特性：%s
+                - 上级链：%s
+                - PFD工序信息：%s
+                """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
+                context.focus().getName(), safe(context.focus().getFunctionDesc()),
+                safe(context.focus().getRequirement()), existingCharacteristicsText(context),
+                parentChain(context), stepContext(context.step()));
+        return header + switch (kind) {
+            case FAILURE_MODE -> """
+                    【本轮任务】只识别失效模式（FM）
+                    - 针对上面的功能与特性，写出功能/特性未满足要求的具体状态，每条一句话。
+                    - 不写失效后果、失效原因、控制措施，不评分。
+                    - 不重复已有失效模式；信息不足时只给方向，不编造数值。
+
+                    【已有失效模式】
+                    %s
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[
+                      {"description":"失效模式","rationale":"依据"}
+                    ]}
+                    只输出 4 条。
+                    """.formatted(existingNodeList(context, kind, failureMode, failureCause));
+            case FAILURE_EFFECT -> """
+                    【本轮任务】只识别失效后果（FE）
+                    - 针对给定的失效模式，写出对下工位/客户/用户造成的后果，每条一句话。
+                    - PFMEA 的 4 条要覆盖本工位及下工步、客户工厂、终端用户；DFMEA 覆盖系统、整车、终端用户。
+                    - impactScope 只能填 本厂|下工序|最终用户；按 AIAG-VDA 1-10 给出 severity。
+                    - 不写失效原因或控制措施。
+
+                    【当前失效模式】
+                    %s
+
+                    【已有失效后果】
+                    %s
+
+                    【S/O/D评分准则】
+                    %s
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[
+                      {"description":"失效后果","impactScope":"本厂|下工序|最终用户","severity":5,"rationale":"依据"}
+                    ]}
+                    只输出 4 条。
+                    """.formatted(failureMode, existingNodeList(context, kind, failureMode, failureCause),
+                    sodCriteria());
+            case FAILURE_CAUSE -> """
+                    【本轮任务】只识别失效原因（FC）
+                    - 针对给定的失效模式，从人、机、料、法、环深挖根因，每条一句话。
+                    - causeCategory 只能填 人|机|料|法|环。
+                    - 给出 occurrence（频度）和 detection（现有探测难度）1-10，供工程师对照。
+                    - 不写预防/探测控制。
+
+                    【当前失效模式】
+                    %s
+
+                    【已有失效原因】
+                    %s
+
+                    【S/O/D评分准则】
+                    %s
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[
+                      {"description":"根因","causeCategory":"人|机|料|法|环","occurrence":5,"detection":3,"rationale":"依据"}
+                    ]}
+                    只输出 4 条。
+                    """.formatted(failureMode, existingNodeList(context, kind, failureMode, failureCause),
+                    sodCriteria());
+            case PREVENTION_CONTROL -> """
+                    【本轮任务】只识别预防措施（PC）
+                    - 针对给定的失效原因，写出能降低发生可能性的预防控制，每条一句、可执行。
+                    - 建议不得写成已经存在的事实。
+                    - 给出实施该控制后的 occurrence 建议值 1-10；不输出探测措施。
+
+                    【当前失效模式】
+                    %s
+                    【当前失效原因】
+                    %s
+
+                    【已有预防措施】
+                    %s
+
+                    【S/O/D评分准则】
+                    %s
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[
+                      {"description":"预防控制","occurrence":5,"rationale":"依据"}
+                    ]}
+                    只输出 4 条。
+                    """.formatted(failureMode, failureCause,
+                    existingNodeList(context, kind, failureMode, failureCause), sodCriteria());
+            case DETECTION_CONTROL -> """
+                    【本轮任务】只识别探测措施（DC）
+                    - 针对给定的失效原因，写出能发现该原因/不合格的探测控制，每条一句、可执行。
+                    - 建议不得写成已经存在的事实。
+                    - 给出 detection 建议值 1-10；不输出预防措施。
+
+                    【当前失效模式】
+                    %s
+                    【当前失效原因】
+                    %s
+
+                    【已有探测措施】
+                    %s
+
+                    【S/O/D评分准则】
+                    %s
+
+                    【输出严格 JSON】
+                    只返回如下 JSON 对象，不要输出任何其他文字：
+                    {"candidates":[
+                      {"description":"探测控制","detection":3,"rationale":"依据"}
+                    ]}
+                    只输出 4 条。
+                    """.formatted(failureMode, failureCause,
+                    existingNodeList(context, kind, failureMode, failureCause), sodCriteria());
+        };
     }
 
     /* ------------------------------------------------- 分层推导：提示词 */
@@ -1605,7 +971,7 @@ public class FmeaAiService {
                     }
                   ]
                 }
-                最多 8 条；不要输出特性、失效、原因或评分。
+                只输出 4 条；不要输出特性、失效、原因或评分。
                 """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
                 context.focus().getName(), safe(context.focus().getFunctionDesc()),
                 safe(context.focus().getRequirement()), parentChain(context), children(context),
@@ -1641,71 +1007,10 @@ public class FmeaAiService {
                     }
                   ]
                 }
-                最多 16 条；只输出特性，不要输出功能或失效。
+                只输出 4 条；不要输出功能或失效。
                 """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
                 context.focus().getName(), parentChain(context), stepContext(context.step()),
                 functionListText(functions), existingCharacteristicsText(context));
-    }
-
-    private String failurePrompt(Context context,
-                                 List<FmeaAiFunctionSelectionRequest.FunctionRef> functions,
-                                 Map<String, List<FmeaAiDraft.Characteristic>> characteristicsByFunction) {
-        return """
-                请基于下面已确认的功能与特性，生成完整失效链候选。
-
-                【节点上下文】
-                - FMEA类型: %s
-                - 节点: %s %s
-                - 上级链: %s
-                - PFD工序信息: %s
-                - 已确认功能: %s
-                - 已确认特性: %s
-                - 已有失效模式/原因（不可重复）: %s
-
-                【推导要求】
-                1. 只针对给定的功能与特性推导，不得引入其他工序的内容。
-                2. PFMEA 每个失效模式必须完整给出 LINE、PLANT、USER 三层影响。
-                3. 失效原因从人、机、料、法、环深挖根因；PC/DC 只是建议。
-                4. 特性通过 characteristicRefs 引用上面已确认特性的名称，可空表示该功能下全部特性都适用。
-
-                【S/O/D评分准则】
-                %s
-
-                【输出严格 JSON】
-                只返回如下 JSON 对象，不要输出任何其他文字：
-                {
-                  "failures": [
-                    {
-                      "functionDesc": "必须原样回填上面的某个功能描述",
-                      "failureMode": "失效模式",
-                      "characteristicRefs": ["特性名称"],
-                      "failureEffects": [
-                        {"effectLevel": "LINE", "description": "本工位及下工步后果", "severity": 5},
-                        {"effectLevel": "PLANT", "description": "客户工厂后果", "severity": 7},
-                        {"effectLevel": "USER", "description": "终端用户后果", "severity": 8}
-                      ],
-                      "failureCauses": [
-                        {
-                          "causeType": "MAN|MACHINE|MATERIAL|METHOD|ENVIRONMENT",
-                          "causeDescription": "根因",
-                          "preventionControls": "建议预防控制",
-                          "occurrence": 3,
-                          "detectionControls": "建议探测控制",
-                          "detection": 2,
-                          "actionPriority": "H|M|L",
-                          "suggestedAction": "建议优化措施",
-                          "actionType": "预防|探测",
-                          "rationale": "评分与控制建议依据"
-                        }
-                      ]
-                    }
-                  ]
-                }
-                最多 20 条失效原因；每个字段不超过 1000 字。
-                """.formatted(context.header().getFmeaType(), context.focus().getNodeType(),
-                context.focus().getName(), parentChain(context), stepContext(context.step()),
-                functionListText(functions), selectedCharacteristicsText(characteristicsByFunction),
-                existingRowsText(context.rows()), sodCriteria());
     }
 
     /* ------------------------------------------------- 分层推导：解析与去重 */
@@ -1745,79 +1050,6 @@ public class FmeaAiService {
         return null;
     }
 
-    private FmeaAiFunctionSelectionRequest.FunctionRef resolveFunction(
-            String raw, List<FmeaAiFunctionSelectionRequest.FunctionRef> functions) {
-        String matched = matchFunction(raw, functions);
-        for (FmeaAiFunctionSelectionRequest.FunctionRef item : functions) {
-            if (item.functionDesc().equals(matched)) {
-                return item;
-            }
-        }
-        return functions.getFirst();
-    }
-
-    private Map<String, List<FmeaAiDraft.Characteristic>> bindCharacteristics(
-            List<FmeaAiFailureRequest.SelectedCharacteristic> selected,
-            List<FmeaAiFunctionSelectionRequest.FunctionRef> functions) {
-        Map<String, List<FmeaAiDraft.Characteristic>> map = new LinkedHashMap<>();
-        functions.forEach(item -> map.put(normalizeKey(item.functionDesc()), new ArrayList<>()));
-        if (selected == null) {
-            return map;
-        }
-        Set<String> seen = new LinkedHashSet<>();
-        for (FmeaAiFailureRequest.SelectedCharacteristic item : selected) {
-            if (item == null || item.characteristic() == null
-                    || !StringUtils.hasText(item.characteristic().charName())) {
-                continue;
-            }
-            FmeaAiFunctionSelectionRequest.FunctionRef function =
-                    resolveFunction(item.functionDesc(), functions);
-            FmeaAiDraft.Characteristic characteristic = normalizeCharacteristic(item.characteristic());
-            String key = normalizeKey(function.functionDesc()) + "|"
-                    + normalizeKey(characteristic.charName());
-            if (!seen.add(key)) {
-                continue;
-            }
-            map.get(normalizeKey(function.functionDesc())).add(characteristic);
-        }
-        return map;
-    }
-
-    private FmeaAiDraft.Characteristic normalizeCharacteristic(FmeaAiDraft.Characteristic item) {
-        boolean special = Boolean.TRUE.equals(item.isSpecial());
-        String symbol = cleanText(item.specialSymbol(), 32);
-        return new FmeaAiDraft.Characteristic(
-                cleanText(item.code(), 64),
-                cleanText(item.charName(), 1000),
-                cleanText(item.category(), 64),
-                cleanText(item.technicalRequirement(), 1000),
-                special,
-                special ? (StringUtils.hasText(symbol) ? symbol : "CC/SC") : null);
-    }
-
-    private List<FmeaAiDraft.Characteristic> filterCharacteristics(
-            JsonNode refs, List<FmeaAiDraft.Characteristic> all) {
-        if (all == null || all.isEmpty()) {
-            return List.of();
-        }
-        List<String> keys = new ArrayList<>();
-        for (JsonNode ref : iterable(refs)) {
-            String text = cleanText(ref.isTextual() ? ref.asText("")
-                    : ref.path("charName").asText(""), 1000);
-            if (StringUtils.hasText(text)) {
-                keys.add(normalizeKey(text));
-            }
-        }
-        if (keys.isEmpty()) {
-            return all;
-        }
-        List<FmeaAiDraft.Characteristic> filtered = all.stream()
-                .filter(item -> keys.contains(normalizeKey(item.charName()))
-                        || (StringUtils.hasText(item.code()) && keys.contains(normalizeKey(item.code()))))
-                .toList();
-        return filtered.isEmpty() ? all : filtered;
-    }
-
     private Set<Long> subtreeIds(Long rootId, List<FmeaStructure> structures) {
         Map<Long, List<Long>> children = new LinkedHashMap<>();
         for (FmeaStructure node : structures) {
@@ -1850,15 +1082,6 @@ public class FmeaAiService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    private Set<String> existingRowKeysForFocus(Context context) {
-        Set<Long> ids = subtreeIds(context.focus().getId(), context.structures());
-        return context.rows().stream()
-                .filter(row -> row.getStructureId() != null && ids.contains(row.getStructureId()))
-                .map(row -> rowKey(row.getImpactScope(), row.getFeDesc(), row.getFmDesc(), row.getFcDesc()))
-                .filter(StringUtils::hasText)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
     private String existingFunctionsText(Context context) {
         Set<Long> ids = subtreeIds(context.focus().getId(), context.structures());
         String text = context.structures().stream()
@@ -1880,21 +1103,6 @@ public class FmeaAiService {
                         + (StringUtils.hasText(item.requirement())
                         ? "；要求：" + item.requirement() : ""))
                 .collect(Collectors.joining("\n"));
-    }
-
-    private String selectedCharacteristicsText(
-            Map<String, List<FmeaAiDraft.Characteristic>> characteristicsByFunction) {
-        String text = characteristicsByFunction.entrySet().stream()
-                .filter(entry -> !entry.getValue().isEmpty())
-                .map(entry -> entry.getKey() + "：" + entry.getValue().stream()
-                        .limit(MAX_CHARACTERISTICS)
-                        .map(item -> item.charName()
-                                + (StringUtils.hasText(item.code()) ? "[" + item.code() + "]" : "")
-                                + (StringUtils.hasText(item.technicalRequirement())
-                                ? "（" + item.technicalRequirement() + "）" : ""))
-                        .collect(Collectors.joining("；")))
-                .collect(Collectors.joining("\n"));
-        return text.isBlank() ? "无" : text;
     }
 
     private String blankToNull(String value) {
@@ -1930,30 +1138,6 @@ public class FmeaAiService {
         return cached;
     }
 
-    private ScoreResult score(Integer s, Integer o, Integer d, String aiAp) {
-        if (s == null || o == null || d == null) {
-            return new ScoreResult(null, true, false);
-        }
-        String ap = apMatrixService.lookup(s, o, d);
-        boolean mismatch = StringUtils.hasText(aiAp)
-                && !ap.equalsIgnoreCase(aiAp.trim());
-        return new ScoreResult(ap, false, mismatch);
-    }
-
-    private Set<String> existingRowKeys(List<FmeaRow> rows) {
-        return rows.stream().map(row -> rowKey(row.getImpactScope(), row.getFeDesc(),
-                        row.getFmDesc(), row.getFcDesc()))
-                .filter(StringUtils::hasText).collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    private String rowKey(String effectLevel, String effect, String fm, String fc) {
-        if (!StringUtils.hasText(fm) || !StringUtils.hasText(fc)) {
-            return "";
-        }
-        return normalizeKey(effectLevel) + "|" + normalizeKey(effect)
-                + "|" + normalizeKey(fm) + "|" + normalizeKey(fc);
-    }
-
     private String normalizeKey(String value) {
         return value == null ? "" : value.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
@@ -1964,29 +1148,6 @@ public class FmeaAiService {
             throw new BizException("FMEA 类型只能是 DFMEA / PFMEA");
         }
         return normalized;
-    }
-
-    private String normalizeEffectLevel(String value) {
-        String text = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
-        if (text.contains("USER") || text.contains("用户")) return "USER";
-        if (text.contains("PLANT") || text.contains("工厂") || text.contains("客户")) return "PLANT";
-        return "LINE";
-    }
-
-    private String strictEffectLevel(String value) {
-        String text = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
-        if (text.contains("USER") || text.contains("终端") || text.contains("用户")) return "USER";
-        if (text.contains("PLANT") || text.contains("客户") || text.contains("主机厂")) return "PLANT";
-        if (text.contains("LINE") || text.contains("本工") || text.contains("下工步")) return "LINE";
-        return null;
-    }
-
-    private String impactScope(String level) {
-        return switch (level) {
-            case "USER" -> "最终用户";
-            case "PLANT" -> "下工序";
-            default -> "本厂";
-        };
     }
 
     private CauseType normalizeCauseType(String value) {
@@ -2001,10 +1162,6 @@ public class FmeaAiService {
         return new CauseType(null, null);
     }
 
-    private String normalizeActionType(String value) {
-        return value != null && value.contains("探测") ? "探测" : "预防";
-    }
-
     private Integer firstScore(JsonNode node, Integer fallback) {
         if (node == null || node.isMissingNode() || node.isNull()) {
             return fallback;
@@ -2017,20 +1174,12 @@ public class FmeaAiService {
         }
     }
 
-    private List<JsonNode> nodes(JsonNode array) {
-        return iterable(array);
-    }
-
     private List<JsonNode> iterable(JsonNode array) {
         List<JsonNode> result = new ArrayList<>();
         if (array != null && array.isArray()) {
             array.forEach(result::add);
         }
         return result;
-    }
-
-    private JsonNode emptyObject() {
-        return tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode();
     }
 
     private String defaultCharacteristicCategory(Context context) {
@@ -2042,15 +1191,6 @@ public class FmeaAiService {
         return text.length() <= maxLength ? text : text.substring(0, maxLength);
     }
 
-    private String firstText(String... values) {
-        for (String value : values) {
-            if (StringUtils.hasText(value)) {
-                return value;
-            }
-        }
-        return "无";
-    }
-
     private String safe(String value) {
         return StringUtils.hasText(value) ? value.trim() : "未填写";
     }
@@ -2060,26 +1200,109 @@ public class FmeaAiService {
                            BizProcessStep step) {
     }
 
-    private record ParsedCandidates(List<FmeaAiDraft.Candidate> candidates, List<String> warnings,
-                                    int duplicates, int invalidScores, int apMismatches) {
-    }
-
-    private record ScoreResult(String ap, boolean invalid, boolean apMismatch) {
-    }
-
     private record CauseType(String code, String label) {
     }
 
-    private record StructureParse(
-            List<FmeaAiStructureDraft.StructureCandidate> candidates,
-            List<String> warnings) {
-    }
+    /** 单类型推导的五种分析节点；字段名用于宽容读取模型返回的别名键。 */
+    private enum NodeKind {
+        FAILURE_MODE("failureMode", "失效模式", "failureMode", false, false, false),
+        FAILURE_EFFECT("failureEffect", "失效后果", "effectDescription", true, false, true),
+        FAILURE_CAUSE("failureCause", "失效原因", "causeDescription", true, false, true),
+        PREVENTION_CONTROL("preventionControl", "预防措施", "description", true, true, true),
+        DETECTION_CONTROL("detectionControl", "探测措施", "description", true, true, true);
 
-    private record EffectParse(List<FmeaAiEffectDraft.EffectCandidate> effects,
-                               List<String> warnings) {
-    }
+        private final String code;
+        private final String label;
+        private final String fieldName;
+        private final boolean needsFailureMode;
+        private final boolean needsFailureCause;
+        private final boolean needsScore;
 
-    private record ControlParse(List<FmeaAiControlDraft.ControlCandidate> controls,
-                                List<String> warnings) {
+        NodeKind(String code, String label, String fieldName, boolean needsFailureMode,
+                 boolean needsFailureCause, boolean needsScore) {
+            this.code = code;
+            this.label = label;
+            this.fieldName = fieldName;
+            this.needsFailureMode = needsFailureMode;
+            this.needsFailureCause = needsFailureCause;
+            this.needsScore = needsScore;
+        }
+
+        String code() {
+            return code;
+        }
+
+        String label() {
+            return label;
+        }
+
+        String fieldName() {
+            return fieldName;
+        }
+
+        boolean needsFailureMode() {
+            return needsFailureMode;
+        }
+
+        boolean needsFailureCause() {
+            return needsFailureCause;
+        }
+
+        boolean needsScore() {
+            return needsScore;
+        }
+
+        boolean scoreOccurrence() {
+            return this == FAILURE_CAUSE || this == PREVENTION_CONTROL;
+        }
+
+        boolean scoreDetection() {
+            return this == FAILURE_CAUSE || this == DETECTION_CONTROL;
+        }
+
+        String systemPrompt() {
+            return BASE_SYSTEM_PROMPT + switch (this) {
+                case FAILURE_MODE -> """
+                        本轮只做失效模式识别：
+                        1. 只输出功能或特性未满足要求的具体状态，不输出失效后果、原因、控制措施或评分。
+                        2. 不重复已有失效模式；必须输出 4 条独立候选，信息不足时只给方向。
+                        """;
+                case FAILURE_EFFECT -> """
+                        本轮只做失效后果识别：
+                        1. 只输出给定失效模式造成的后果，不输出原因或控制措施。
+                        2. PFMEA 的 4 条要覆盖本工位及下工步、客户工厂、终端用户；
+                           impactScope 只能是 本厂|下工序|最终用户。
+                        3. 按 AIAG-VDA 1-10 给出 severity；必须输出 4 条独立候选。
+                        """;
+                case FAILURE_CAUSE -> """
+                        本轮只做失效原因识别：
+                        1. 只输出根因，不输出预防/探测控制。
+                        2. PFMEA 从人、机、料、法、环找根因；causeCategory 只能是 人|机|料|法|环。
+                        3. 给出 occurrence 与 detection 1-10；必须输出 4 条独立候选。
+                        """;
+                case PREVENTION_CONTROL -> """
+                        本轮只做预防措施识别：
+                        1. 只输出针对给定失效原因的预防控制，不输出探测措施。
+                        2. 建议必须可执行，不得写成已经存在的事实。
+                        3. 给出实施后的 occurrence 建议值 1-10；必须输出 4 条独立候选。
+                        """;
+                case DETECTION_CONTROL -> """
+                        本轮只做探测措施识别：
+                        1. 只输出针对给定失效原因的探测控制，不输出预防措施。
+                        2. 建议必须可执行，不得写成已经存在的事实。
+                        3. 给出 detection 建议值 1-10；必须输出 4 条独立候选。
+                        """;
+            };
+        }
+
+        static NodeKind of(String raw) {
+            String text = raw == null ? "" : raw.trim();
+            for (NodeKind kind : values()) {
+                if (kind.code.equalsIgnoreCase(text)) {
+                    return kind;
+                }
+            }
+            throw new BizException("不支持的推导类型：" + raw);
+        }
     }
 }

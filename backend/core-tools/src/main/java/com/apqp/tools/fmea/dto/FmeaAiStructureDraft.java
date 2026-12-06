@@ -1,18 +1,27 @@
 package com.apqp.tools.fmea.dto;
 
+import jakarta.validation.constraints.NotBlank;
+
 import java.util.List;
 
-/**
- * 第 2 步结构分析的轻量候选：只生成下一级节点名称，不顺手生成功能/要求。
- *
- * <p>画布菜单把「下级/工序/要素」与「功能」分成两个动作，混在一次生成里会让
- * 新节点的「AI 功能」项直接变成不可用，违背逐层补全的交互。</p>
- */
-public record FmeaAiStructureDraft(List<StructureCandidate> nodes) {
+/** 结构层 AI 候选：每轮生成 4 个下一级结构节点。 */
+public record FmeaAiStructureDraft(
+        String mode,
+        Long projectId,
+        String type,
+        Long structureId,
+        String structureName,
+        /** 本轮生成的子节点类型：过程步骤 / 工作要素 / 子系统 / 零件 / 特性。 */
+        String childNodeType,
+        List<Candidate> candidates,
+        List<String> warnings,
+        String model
+) {
 
-    public record StructureCandidate(
-            String name,
-            String workElementCategory,
+    public record Candidate(
+            @NotBlank(message = "名称不能为空") String name,
+            /** 工作要素的 4M 分类：人 / 机 / 料 / 法 / 环；其他结构节点为空。 */
+            String category,
             String rationale
     ) {
     }

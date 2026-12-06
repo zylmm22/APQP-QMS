@@ -2,17 +2,19 @@ package com.apqp.tools.fmea.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.apqp.common.core.R;
-import com.apqp.tools.fmea.dto.FmeaAiCauseRequest;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
-import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
-import com.apqp.tools.fmea.dto.FmeaAiDraft;
-import com.apqp.tools.fmea.dto.FmeaAiFailureRequest;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
 import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
 import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
+import com.apqp.tools.fmea.dto.FmeaAiNodeApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiNodeDraft;
+import com.apqp.tools.fmea.dto.FmeaAiNodeRequest;
 import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
 import com.apqp.tools.fmea.dto.FmeaAiScoreRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureDraft;
+import com.apqp.tools.fmea.dto.FmeaAiStructureRequest;
 import com.apqp.tools.fmea.service.FmeaAiService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -32,29 +34,50 @@ public class FmeaAiController {
 
     private final FmeaAiService fmeaAiService;
 
-    @PostMapping("/analyze")
-    @SaCheckPermission("fmea.edit")
-    public R<FmeaAiDraft> analyze(@RequestParam Long projectId,
-                                  @RequestParam(defaultValue = "PFMEA") String type,
-                                  @RequestParam Long structureId) {
-        return R.ok(fmeaAiService.analyze(projectId, type, structureId));
-    }
-
-    @PostMapping("/causes")
-    @SaCheckPermission("fmea.edit")
-    public R<FmeaAiDraft> inferCauses(@RequestParam Long projectId,
-                                     @RequestParam(defaultValue = "PFMEA") String type,
-                                     @Valid @RequestBody FmeaAiCauseRequest request) {
-        return R.ok(fmeaAiService.inferCauses(projectId, type, request));
-    }
-
     @PostMapping("/ap")
     @SaCheckPermission("fmea.edit")
     public R<String> resolveAp(@Valid @RequestBody FmeaAiScoreRequest request) {
         return R.ok(fmeaAiService.resolveAp(request));
     }
 
-    /* ------------------ 分层推导：功能 → 特性 → 失效链 ------------------ */
+    /* ------------------ 单类型推导：每次只识别一种节点，返回 4 条 ------------------ */
+
+    @PostMapping("/nodes")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiNodeDraft> inferNodes(@RequestParam Long projectId,
+                                         @RequestParam(defaultValue = "PFMEA") String type,
+                                         @Valid @RequestBody FmeaAiNodeRequest request) {
+        return R.ok(fmeaAiService.inferNodes(projectId, type, request));
+    }
+
+    @PostMapping("/nodes/apply")
+    @SaCheckPermission("fmea.edit")
+    public R<Map<String, Object>> applyNodes(@RequestParam Long projectId,
+                                             @RequestParam(defaultValue = "PFMEA") String type,
+                                             @Valid @RequestBody FmeaAiNodeApplyRequest request) {
+        return R.ok(fmeaAiService.applyNodes(projectId, type, request));
+    }
+
+    /* ------------------ 结构层：工序 / 要素 / 下级 ------------------ */
+
+    @PostMapping("/structures")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiStructureDraft> inferStructures(@RequestParam Long projectId,
+                                                   @RequestParam(defaultValue = "PFMEA") String type,
+                                                   @Valid @RequestBody FmeaAiStructureRequest request) {
+        return R.ok(fmeaAiService.inferStructures(projectId, type, request));
+    }
+
+    @PostMapping("/structures/apply")
+    @SaCheckPermission("fmea.edit")
+    public R<Map<String, Object>> applyStructures(
+            @RequestParam Long projectId,
+            @RequestParam(defaultValue = "PFMEA") String type,
+            @Valid @RequestBody FmeaAiStructureApplyRequest request) {
+        return R.ok(fmeaAiService.applyStructures(projectId, type, request));
+    }
+
+    /* ------------------ 功能 / 特性 ------------------ */
 
     @PostMapping("/layers/functions")
     @SaCheckPermission("fmea.edit")
@@ -74,15 +97,6 @@ public class FmeaAiController {
         return R.ok(fmeaAiService.inferCharacteristics(projectId, type, structureId, request));
     }
 
-    @PostMapping("/layers/failures")
-    @SaCheckPermission("fmea.edit")
-    public R<FmeaAiDraft> inferFailures(@RequestParam Long projectId,
-                                        @RequestParam(defaultValue = "PFMEA") String type,
-                                        @RequestParam Long structureId,
-                                        @Valid @RequestBody FmeaAiFailureRequest request) {
-        return R.ok(fmeaAiService.inferFailures(projectId, type, structureId, request));
-    }
-
     /** 只采纳功能/特性：不创建失效行。 */
     @PostMapping("/layers/profile")
     @SaCheckPermission("fmea.edit")
@@ -92,18 +106,11 @@ public class FmeaAiController {
         return R.ok(fmeaAiService.applyProfile(projectId, type, request));
     }
 
-    @PostMapping("/confirm")
-    @SaCheckPermission("fmea.edit")
-    public R<Map<String, Object>> confirm(@RequestParam Long projectId,
-                                          @RequestParam(defaultValue = "PFMEA") String type,
-                                          @Valid @RequestBody FmeaAiConfirmRequest request) {
-        return R.ok(fmeaAiService.confirm(projectId, type, request));
-    }
-
     /**
      * 画布轻量菜单：一次调用完成“生成 + 事务写入”。
      *
-     * <p>AI 调用在写入事务之外；写入失败不会留下半成品，AI 失败也不会写库。</p>
+     * <p>复用单类型节点 / 结构层 / 功能特性三套生成能力；写入语义由
+     * {@code applyAiInlineNodes} 保证空字段回填、否则复制新增行。</p>
      */
     @PostMapping("/inline")
     @SaCheckPermission("fmea.edit")

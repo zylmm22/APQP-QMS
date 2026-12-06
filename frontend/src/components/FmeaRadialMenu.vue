@@ -76,7 +76,7 @@ function run(action: RadialAction) {
       <button type="button" class="hotbox-pill ai-assist"
               :class="{ disabled: !enabled('ai-assist') }"
               :disabled="!enabled('ai-assist')" @click="run('ai-assist')">
-        <span>AI 推导</span>
+        <span>AI 识别</span>
         <small>Alt+I</small>
       </button>
       <button type="button" class="hotbox-pill failure-network"
