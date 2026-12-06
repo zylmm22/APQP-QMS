@@ -35,7 +35,8 @@ const emit = defineEmits<{
   'delete-node': [id: string]
   'delete-row': [id: string]
   'show-network': [kind: 'function' | 'failure']
-  'ai-assist': [payload: { structureId: string; failureMode: string | null }]
+  'ai-assist': [payload: { structureId: string; kind: NodeKind; rowId?: string;
+    failureMode: string | null }]
   'add-child': [node: FmeaStructure]
   'add-row': [node: FmeaStructure]
 }>()
@@ -1018,6 +1019,8 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
   } else if (action === 'ai-assist') {
     emit('ai-assist', {
       structureId: node.structureId,
+      kind: node.kind,
+      rowId: node.rowId,
       failureMode: node.kind === 'failureMode' ? node.label : null,
     })
   }
@@ -1107,7 +1110,17 @@ function onNodeClick(node: PositionedNode) {
 
 function openAiAssist() {
   if (!props.selectedId || props.readonly || !props.aiAvailable) return
-  emit('ai-assist', { structureId: props.selectedId, failureMode: null })
+  const node = activeNode.value
+  if (node && node.structureId === props.selectedId) {
+    emit('ai-assist', {
+      structureId: node.structureId,
+      kind: node.kind,
+      rowId: node.rowId,
+      failureMode: node.kind === 'failureMode' ? node.label : null,
+    })
+    return
+  }
+  emit('ai-assist', { structureId: props.selectedId, kind: 'structure', failureMode: null })
 }
 
 function onNodeDoubleClick(node: PositionedNode) {
@@ -1473,7 +1486,7 @@ defineExpose({
     </div>
 
     <div class="zoom-toolbar">
-      <button type="button" class="ai-trigger" title="AI 辅助推导（Alt+I）"
+      <button type="button" class="ai-trigger" title="AI 识别（Alt+I）"
               :disabled="readonly || !selectedId || !aiAvailable" @click="openAiAssist">AI</button>
       <button type="button" title="缩小" @click="zoomOut">−</button>
       <button type="button" title="放大" @click="zoomIn">＋</button>

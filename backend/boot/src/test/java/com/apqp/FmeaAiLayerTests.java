@@ -3,12 +3,15 @@ package com.apqp;
 import com.apqp.common.exception.BizException;
 import com.apqp.tools.ai.AiVisionService;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
-import com.apqp.tools.fmea.dto.FmeaAiDraft;
-import com.apqp.tools.fmea.dto.FmeaAiFailureRequest;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
+import com.apqp.tools.fmea.dto.FmeaAiNodeDraft;
+import com.apqp.tools.fmea.dto.FmeaAiNodeRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureDraft;
+import com.apqp.tools.fmea.dto.FmeaAiStructureRequest;
 import com.apqp.tools.fmea.entity.FmeaCharacteristic;
 import com.apqp.tools.fmea.entity.FmeaHeader;
+import com.apqp.tools.fmea.entity.FmeaRow;
 import com.apqp.tools.fmea.entity.FmeaStructure;
 import com.apqp.tools.fmea.mapper.FmeaCharacteristicMapper;
 import com.apqp.tools.fmea.mapper.FmeaHeaderMapper;
@@ -32,13 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** 分层推导：功能 → 特性 → 失效链。 */
+/** 分步推导：功能 → 特性 → 单类型失效节点。 */
 class FmeaAiLayerTests {
 
     private final AiVisionService vision = mock(AiVisionService.class);
@@ -122,115 +124,160 @@ class FmeaAiLayerTests {
     }
 
     @Test
-    void pfmeaLayerExpandsThreeEffectsAndRecomputesAp() throws Exception {
+    void singleTypeInferenceReturnsFourIndependentFailureModes() throws Exception {
         arrangeContext("PFMEA");
-        when(apMatrix.lookup(anyInt(), anyInt(), anyInt())).thenReturn("H");
+        FmeaRow existing = new FmeaRow();
+        existing.setId(501L);
+        existing.setStructureId(10L);
+        existing.setFmDesc("压接高度超差");
+        when(rowMapper.selectList(any())).thenReturn(List.of(existing));
         when(vision.model()).thenReturn("mock-model");
         when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
-                {"failures":[{
-                  "functionDesc":"控制压接高度",
-                  "failureMode":"压接高度超差",
-                  "characteristicRefs":["压接高度"],
-                  "failureEffects":[
-                    {"effectLevel":"LINE","description":"本工位在线检测不合格","severity":5},
-                    {"effectLevel":"PLANT","description":"客户贴装后阻值超差","severity":7},
-                    {"effectLevel":"USER","description":"终端产品失效","severity":8}
-                  ],
-                  "failureCauses":[{
-                    "causeType":"MACHINE","causeDescription":"伺服压力衰减",
-                    "preventionControls":"压力闭环监控","occurrence":5,
-                    "detectionControls":"在线测高","detection":3,
-                    "actionPriority":"M","suggestedAction":"增加压力闭环校准",
-                    "actionType":"预防","rationale":"压力波动导致高度不足"
-                  }]
-                }]}
+                {"candidates":[
+                  {"description":"压接高度超差","rationale":"重复"},
+                  {"description":"压接端子开裂"},
+                  {"description":"压接高度不足"},
+                  {"description":"压接高度过大"},
+                  {"description":"端子未完全插入"},
+                  {"description":"第 6 条应被截断"}
+                ]}
                 """));
 
-        FmeaAiDraft draft = service.inferFailures(1L, "PFMEA", 10L,
-                new FmeaAiFailureRequest(
-                        List.of(new FmeaAiFunctionSelectionRequest.FunctionRef(
-                                "控制压接高度", "主要功能", "1.8±0.1 mm")),
-                        List.of(new FmeaAiFailureRequest.SelectedCharacteristic(
-                                "控制压接高度",
-                                new FmeaAiDraft.Characteristic("CC-01", "压接高度", "产品特性",
-                                        "1.8±0.1 mm", true, "CC")))));
+        FmeaAiNodeDraft draft = service.inferNodes(1L, "PFMEA",
+                new FmeaAiNodeRequest(10L, null, "failureMode", null));
 
-        assertEquals("FAILURES", draft.mode());
-        assertEquals(3, draft.candidates().size());
-        assertTrue(draft.candidates().stream().map(FmeaAiDraft.Candidate::effectLevel)
-                .collect(java.util.stream.Collectors.toSet())
-                .containsAll(List.of("LINE", "PLANT", "USER")));
-        FmeaAiDraft.Candidate candidate = draft.candidates().getFirst();
-        assertEquals(10L, candidate.structureId());
-        assertNull(candidate.workElementName());
-        assertEquals("控制压接高度", candidate.functionDesc());
-        assertEquals("H", candidate.actionPriority());
-        assertEquals("压接高度", candidate.characteristics().getFirst().charName());
-        assertTrue(draft.warnings().stream().anyMatch(item -> item.contains("AP")));
+        assertEquals("failureMode", draft.mode());
+        assertEquals(4, draft.candidates().size());
+        assertTrue(draft.candidates().stream()
+                .noneMatch(item -> "压接高度超差".equals(item.description())));
+        assertTrue(draft.warnings().stream().anyMatch(item -> item.contains("重复")));
 
-        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(vision).complete(anyString(), prompt.capture());
-        assertTrue(prompt.getValue().contains("控制压接高度"));
-        assertTrue(prompt.getValue().contains("压接高度"));
-        assertTrue(prompt.getValue().contains("LINE"));
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(vision).complete(system.capture(), anyString());
+        assertTrue(system.getValue().contains("只做失效模式识别"));
+        assertTrue(system.getValue().contains("4 条"));
     }
 
     @Test
-    void pfmeaLayerRejectsFailureModeWithoutPlantEffect() throws Exception {
+    void singleTypeEffectNormalizesScopeAndKeepsSeverity() throws Exception {
         arrangeContext("PFMEA");
+        FmeaRow source = new FmeaRow();
+        source.setId(601L);
+        source.setStructureId(10L);
+        source.setFmDesc("压接高度超差");
+        when(rowMapper.selectList(any())).thenReturn(List.of(source));
+        when(vision.model()).thenReturn("mock-model");
         when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
-                {"failures":[{
-                  "functionDesc":"控制压接高度",
-                  "failureMode":"压接高度超差",
-                  "failureEffects":[
-                    {"effectLevel":"LINE","description":"本工位返工","severity":5},
-                    {"effectLevel":"USER","description":"终端失效","severity":8}
-                  ],
-                  "failureCauses":[{
-                    "causeDescription":"压力衰减","occurrence":5,"detection":3
-                  }]
-                }]}
+                {"candidates":[
+                  {"description":"下游工位无法贴装","impactScope":"PLANT","severity":7,"rationale":"客户工厂停线"},
+                  {"description":"终端产品开路","impactScope":"USER","severity":8,"rationale":"用户失效"}
+                ]}
                 """));
+
+        FmeaAiNodeDraft draft = service.inferNodes(1L, "PFMEA",
+                new FmeaAiNodeRequest(10L, 601L, "failureEffect", null));
+
+        assertEquals(2, draft.candidates().size());
+        assertEquals("下工序", draft.candidates().getFirst().impactScope());
+        assertEquals(7, draft.candidates().getFirst().severity());
+        assertEquals("失效模式：压接高度超差", draft.parentLabel());
+    }
+
+    @Test
+    void singleTypeCauseRequiresFailureMode() {
+        arrangeContext("PFMEA");
 
         BizException exception = assertThrows(BizException.class,
-                () -> service.inferFailures(1L, "PFMEA", 10L,
-                        new FmeaAiFailureRequest(
-                                List.of(new FmeaAiFunctionSelectionRequest.FunctionRef(
-                                        "控制压接高度", "主要功能", "1.8±0.1 mm")),
-                                List.of())));
-        assertTrue(exception.getMessage().contains("LINE/PLANT/USER"));
+                () -> service.inferNodes(1L, "PFMEA",
+                        new FmeaAiNodeRequest(10L, null, "failureCause", null)));
+        assertTrue(exception.getMessage().contains("失效模式"));
     }
 
     @Test
-    void dfmeaLayerAcceptsSingleEffectLevel() throws Exception {
-        arrangeContext("DFMEA");
-        when(apMatrix.lookup(7, 4, 4)).thenReturn("M");
+    void pfmeaProcessStepInferenceSkipsExistingAndReturnsFour() throws Exception {
+        arrangeContext("PFMEA");
+        FmeaStructure root = new FmeaStructure();
+        root.setId(10L);
+        root.setFmeaId(1L);
+        root.setNodeType("过程项");
+        root.setName("电阻器产品的加工");
+        FmeaStructure existingStep = new FmeaStructure();
+        existingStep.setId(11L);
+        existingStep.setFmeaId(1L);
+        existingStep.setParentId(10L);
+        existingStep.setNodeType("过程步骤");
+        existingStep.setName("原材料进厂检验");
+        when(structureMapper.selectById(10L)).thenReturn(root);
+        when(structureMapper.selectList(any())).thenReturn(List.of(root, existingStep));
         when(vision.model()).thenReturn("mock-model");
         when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
-                {"failures":[{
-                  "functionDesc":"保持阻值稳定",
-                  "failureMode":"阻值漂移",
-                  "failureEffects":[
-                    {"effectLevel":"LINE","description":"系统输出偏差","severity":7}
-                  ],
-                  "failureCauses":[{
-                    "causeType":"MATERIAL","causeDescription":"膜层材料老化",
-                    "preventionControls":"来料检验","occurrence":4,
-                    "detectionControls":"老化试验","detection":4,
-                    "actionPriority":"L","suggestedAction":"增加老化筛选",
-                    "actionType":"预防","rationale":"材料差异导致漂移"
-                  }]
-                }]}
+                {"candidates":[
+                  {"name":"原材料进厂检验","rationale":"重复"},
+                  {"name":"原材料包装入库"},
+                  {"name":"电阻膜成型"},
+                  {"name":"电极印刷"},
+                  {"name":"阻值调阻"},
+                  {"name":"第 6 道应被截断"}
+                ]}
                 """));
 
-        FmeaAiDraft draft = service.inferFailures(1L, "DFMEA", 10L,
-                new FmeaAiFailureRequest(
-                        List.of(new FmeaAiFunctionSelectionRequest.FunctionRef(
-                                "保持阻值稳定", "主要功能", "±1%")),
-                        List.of()));
+        FmeaAiStructureDraft draft = service.inferStructures(1L, "PFMEA",
+                new FmeaAiStructureRequest(10L, "processStep"));
 
-        assertEquals(1, draft.candidates().size());
-        assertEquals("M", draft.candidates().getFirst().actionPriority());
+        assertEquals("processStep", draft.mode());
+        assertEquals("过程步骤", draft.childNodeType());
+        assertEquals(4, draft.candidates().size());
+        assertTrue(draft.candidates().stream()
+                .noneMatch(item -> "原材料进厂检验".equals(item.name())));
+        assertTrue(draft.warnings().stream().anyMatch(item -> item.contains("重复")));
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(vision).complete(system.capture(), prompt.capture());
+        assertTrue(system.getValue().contains("结构2"));
+        assertTrue(prompt.getValue().contains("原材料进厂检验"));
+        assertTrue(prompt.getValue().contains("原材料"));
+    }
+
+    @Test
+    void pfmeaWorkElementKeeps4mCategory() throws Exception {
+        arrangeContext("PFMEA");
+        when(vision.model()).thenReturn("mock-model");
+        when(vision.complete(anyString(), anyString())).thenReturn(JsonMapper.builder().build().readTree("""
+                {"candidates":[
+                  {"name":"压接模具","category":"MACHINE","rationale":"模具磨损影响高度"},
+                  {"name":"操作人员","category":"人","rationale":"装夹手法影响一致性"},
+                  {"name":"模具保养规程","category":"METHOD","rationale":"保养周期影响尺寸稳定"},
+                  {"name":"车间温湿度","category":"环境","rationale":"材料回弹受湿度影响"}
+                ]}
+                """));
+
+        FmeaAiStructureDraft draft = service.inferStructures(1L, "PFMEA",
+                new FmeaAiStructureRequest(10L, "workElement"));
+
+        assertEquals("工作要素", draft.childNodeType());
+        assertEquals(4, draft.candidates().size());
+        assertEquals("机", draft.candidates().get(0).category());
+        assertEquals("人", draft.candidates().get(1).category());
+        assertEquals("法", draft.candidates().get(2).category());
+        assertEquals("环", draft.candidates().get(3).category());
+        assertTrue(draft.candidates().get(0).rationale().contains("磨损"));
+    }
+
+    @Test
+    void workElementInferenceRejectsProcessItemNode() {
+        arrangeContext("PFMEA");
+        FmeaStructure root = new FmeaStructure();
+        root.setId(10L);
+        root.setFmeaId(1L);
+        root.setNodeType("过程项");
+        root.setName("电阻器产品的加工");
+        when(structureMapper.selectById(10L)).thenReturn(root);
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.inferStructures(1L, "PFMEA",
+                        new FmeaAiStructureRequest(10L, "workElement")));
+        assertTrue(exception.getMessage().contains("过程步骤"));
     }
 
     @Test
