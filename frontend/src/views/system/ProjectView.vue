@@ -238,6 +238,29 @@ async function runForceDelete() {
   }
 }
 
+/* 二次确认的项目编号：显示在输入框下方并可一键复制，省去手工抄写 */
+async function copyProjectCode(code: string | null | undefined) {
+  if (!code) return
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(code)
+    } else {
+      // 非 https/localhost 环境没有 Clipboard API，退回旧式复制
+      const area = document.createElement('textarea')
+      area.value = code
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand('copy')
+      document.body.removeChild(area)
+    }
+    ElMessage.success(`已复制项目编号 ${code}`)
+  } catch {
+    ElMessage.warning('复制失败，请手动选中编号复制')
+  }
+}
+
 /* ------------------------------ 演示数据体检 ------------------------------ */
 const demoInfo = ref<DemoDataInspect | null>(null)
 const demoDialogVisible = ref(false)
@@ -443,7 +466,15 @@ onBeforeUnmount(() => { ++loadVersion })
       </p>
       <el-form label-width="110px" style="margin-top: 16px">
         <el-form-item label="确认项目编号">
-          <el-input v-model="demoConfirmCode" :placeholder="demoInfo?.code" />
+          <div class="confirm-code">
+            <el-input v-model="demoConfirmCode" :placeholder="demoInfo?.code" />
+            <div v-if="demoInfo?.code" class="confirm-code-hint">
+              <span>应输入</span>
+              <code>{{ demoInfo.code }}</code>
+              <el-button link type="primary" size="small"
+                         @click="copyProjectCode(demoInfo?.code)">复制</el-button>
+            </div>
+          </div>
         </el-form-item>
         <el-form-item v-if="demoInfo?.used" label="测试数据确认">
           <el-checkbox v-model="demoForceAck">
@@ -496,7 +527,15 @@ onBeforeUnmount(() => { ++loadVersion })
       </el-table>
       <el-form label-width="110px" style="margin-top: 16px">
         <el-form-item label="项目编号">
-          <el-input v-model="forceConfirmCode" :placeholder="forcePreview?.code ?? '请输入项目编号'" />
+          <div class="confirm-code">
+            <el-input v-model="forceConfirmCode" :placeholder="forcePreview?.code ?? '请输入项目编号'" />
+            <div v-if="forcePreview?.code" class="confirm-code-hint">
+              <span>应输入</span>
+              <code>{{ forcePreview.code }}</code>
+              <el-button link type="primary" size="small"
+                         @click="copyProjectCode(forcePreview?.code)">复制</el-button>
+            </div>
+          </div>
         </el-form-item>
         <el-form-item label="删除原因">
           <el-input v-model="forceReason" maxlength="500" show-word-limit
@@ -522,6 +561,28 @@ onBeforeUnmount(() => { ++loadVersion })
 </template>
 
 <style scoped>
+.confirm-code {
+  width: 100%;
+}
+
+.confirm-code-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--apqp-text-muted);
+  font-size: var(--apqp-font-sm);
+
+  code {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-primary);
+    font-family: var(--el-font-family-mono, monospace);
+    user-select: all;
+  }
+}
+
 .force-summary {
   display: flex;
   align-items: center;
