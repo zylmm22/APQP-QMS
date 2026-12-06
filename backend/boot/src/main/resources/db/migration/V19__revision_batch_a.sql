@@ -10,7 +10,7 @@ ALTER TABLE spc_measurement ADD COLUMN resolution DECIMAL(20, 6);
 ALTER TABLE spc_measurement ADD COLUMN decimal_places INT;
 
 -- 控制计划：SPC 开关。存量行默认为 1，保持「同步控制计划」原有行为不变
-ALTER TABLE cp_row ADD COLUMN spc_applied TINYINT DEFAULT 0;
+ALTER TABLE cp_row ADD COLUMN spc_applied SMALLINT DEFAULT 0;
 ALTER TABLE cp_row ADD COLUMN spc_chart_type VARCHAR(32);
 ALTER TABLE cp_row ADD COLUMN spc_note VARCHAR(500);
 UPDATE cp_row SET spc_applied = 1;

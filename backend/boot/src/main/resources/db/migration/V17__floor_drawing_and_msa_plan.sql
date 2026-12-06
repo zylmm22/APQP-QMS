@@ -9,8 +9,8 @@ ALTER TABLE biz_floor_marker ADD COLUMN shape VARCHAR(16) DEFAULT 'rect';
 -- 线型：solid 实线（实墙）/ dashed 虚线（无隔墙区域）/ dotted 点线
 ALTER TABLE biz_floor_marker ADD COLUMN line_style VARCHAR(16) DEFAULT 'solid';
 -- 连线的终点坐标（百分比），矩形/文本不使用
-ALTER TABLE biz_floor_marker ADD COLUMN x2 DOUBLE;
-ALTER TABLE biz_floor_marker ADD COLUMN y2 DOUBLE;
+ALTER TABLE biz_floor_marker ADD COLUMN x2 DOUBLE PRECISION;
+ALTER TABLE biz_floor_marker ADD COLUMN y2 DOUBLE PRECISION;
 -- 连线是否带箭头（产品流转方向）
 ALTER TABLE biz_floor_marker ADD COLUMN arrow INT DEFAULT 0;
 
