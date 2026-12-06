@@ -75,7 +75,7 @@
   | 菜单编号 | 运行模式              | 适用场景                   | 访问地址 / 端口              | 环境要求                      |
   | :------: | :-------------------- | :------------------------- | :--------------------------- | :---------------------------- |
   | **`1`**  | **Windows 单机版**    | 开箱即用（H2 本地库）      | `http://127.0.0.1:18080`     | **零依赖**（内置 JRE）        |
-  | **`2`**  | **本地源码开发**      | 前后端热重载开发           | 前端 `:3000` / 后端 `:18081` | JDK 21 + Maven 3.9+ + Node 24 |
+  | **`2`**  | **本地源码开发**      | 前后端热重载开发           | 前端 `:3000` / 后端 `:18081` | JDK 21 + Maven 3.9+ + Node 24 + Docker Desktop（或本机 PostgreSQL 15+） |
   | **`3`**  | **Docker 服务器部署** | 团队内网生产（PostgreSQL） | `http://127.0.0.1:8080`      | Docker & Docker Compose       |
   | **`4`**  | **停止系统**          | 停止当前运行的进程         | —                            | —                             |
   | **`5`**  | **构建单机发布包**    | 打出含运行时 JRE 的发布包  | 输出至 `release/windows/`    | JDK 21 (`jpackage`) + Node 24 |
@@ -83,7 +83,7 @@
   ### 默认管理员账号
   * 账号：**`admin`** / 初始密码：**`Admin@123`**（首次登录会**强制修改密码**，最短 8 位）
 
-  > **开发模式提示**：执行 `start.cmd 2` 后，确认 `http://127.0.0.1:18081/actuator/health` 返回 `UP` 再访问 `http://127.0.0.1:3000`；单机版数据位于 `%LOCALAPPDATA%\APQP-QMS\data`，源码开发库位于 `backend/boot/data/apqp.mv.db`，两者完全隔离。
+  > **开发模式提示**：执行 `start.cmd 2` 时会自动用 `compose.dev.yaml` 启动 PostgreSQL 开发库（Docker 卷 `apqp-dev-postgres-data`），确认 `http://127.0.0.1:18081/actuator/health` 返回 `UP` 再访问 `http://127.0.0.1:3000`；单机版数据位于 `%LOCALAPPDATA%\APQP-QMS\data`，与开发库完全隔离。开发库重置：`docker compose -f compose.dev.yaml down -v` 后重新启动（会重新执行 Flyway 迁移）。
 
   ---
 
@@ -95,7 +95,7 @@
   | **文档与算法** | Apache POI · EasyExcel · Apache Commons Math · Java2D 图表渲染 |
   | **前端架构**   | Vue `3.5` · TypeScript · Vite `8.3` (Rolldown) · Element Plus `2.14.8` · Pinia `4.1` · Vue Router `5.4` |
   | **图形可视化** | ECharts · AntV X6 · Dagre · bpmn-js · 自研 SVG 结构树与环形菜单 |
-  | **数据存储**   | H2 `2.5.252`（单机/开发） · PostgreSQL 15+（Docker 生产）    |
+  | **数据存储**   | PostgreSQL 15+（本地开发 / Docker 生产） · H2 `2.5.252`（仅 Windows 单机版） |
 
   ---
 

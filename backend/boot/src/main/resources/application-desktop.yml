@@ -12,6 +12,12 @@ spring:
   h2:
     console:
       enabled: false
+  # V14/V17/V19/V20 修正了 PostgreSQL 不支持的类型（DOUBLE → DOUBLE PRECISION，
+  # TINYINT → SMALLINT）。已存在的单机版 H2 库记录的是旧 checksum，修改后的脚本
+  # 在语法上仍兼容 H2；关闭启动校验，避免升级旧库时因 checksum 不同而拒绝启动。
+  # 新库按修改后的脚本正常建表，未应用的迁移仍会执行。
+  flyway:
+    validate-on-migrate: false
   lifecycle:
     timeout-per-shutdown-phase: 30s
 

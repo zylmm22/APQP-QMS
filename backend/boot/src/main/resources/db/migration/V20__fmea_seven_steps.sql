@@ -25,8 +25,8 @@ ALTER TABLE fmea_structure ADD COLUMN requirement VARCHAR(500);
 ALTER TABLE fmea_structure ADD COLUMN step_id BIGINT;
 CREATE INDEX idx_fmea_structure_step ON fmea_structure (step_id);
 -- DFMEA 结构图描点位置（百分比 0–100）；为空表示不在结构图上显示
-ALTER TABLE fmea_structure ADD COLUMN pos_x DOUBLE;
-ALTER TABLE fmea_structure ADD COLUMN pos_y DOUBLE;
+ALTER TABLE fmea_structure ADD COLUMN pos_x DOUBLE PRECISION;
+ALTER TABLE fmea_structure ADD COLUMN pos_y DOUBLE PRECISION;
 
 -- ---------- 第 6 步 优化 ----------
 ALTER TABLE fmea_row ADD COLUMN action_desc VARCHAR(1000);

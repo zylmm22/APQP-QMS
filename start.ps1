@@ -398,7 +398,7 @@ while ($true) {
         Write-Host '  0  退出'
     } else {
         Write-Host '  1  本地使用（单机版，数据保存在本机）'
-        Write-Host '  2  本地开发（后端 + 前端热更新）'
+        Write-Host '  2  本地开发（PostgreSQL + 前后端热更新）'
         Write-Host '  3  服务器部署（Docker Compose）'
         Write-Host '  4  停止本机系统'
         Write-Host '  5  重新构建单机发布包'
