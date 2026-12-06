@@ -15,7 +15,6 @@ import {
   type FmeaRowPayload,
   type FmeaStructure,
 } from '@/api/quality'
-import type { FmeaAiConfirmResult } from '@/api/fmea'
 import { baseDataApi } from '@/api/baseData'
 import { pfdApi, type PfdFlow } from '@/api/pfd'
 import { productApi } from '@/api/product'
@@ -1331,7 +1330,7 @@ function openAiDraftForStructure(node: FmeaStructure) {
   openAiDraft({ structureId: node.id, failureMode: null })
 }
 
-async function onAiDraftSaved(_result: FmeaAiConfirmResult) {
+async function onAiDraftSaved() {
   await load()
 }
 

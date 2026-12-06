@@ -24,6 +24,10 @@ import com.apqp.tools.pfd.mapper.BizStepLinkMapper;
 import com.apqp.tools.product.mapper.BizProductNodeMapper;
 import com.apqp.tools.project.service.ProjectAccessService;
 import com.apqp.tools.project.service.ProjectLifecycleService;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -35,10 +39,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class FmeaAiConfirmTests {
+
+    /** 纯 Mockito 环境没有 Spring 初始化 MyBatis-Plus 的 lambda 元数据，手工注册一次。 */
+    @BeforeAll
+    static void initLambdaCache() {
+        MapperBuilderAssistant assistant =
+                new MapperBuilderAssistant(new MybatisConfiguration(), "unit-test");
+        TableInfoHelper.initTableInfo(assistant, FmeaStructure.class);
+        TableInfoHelper.initTableInfo(assistant, FmeaRow.class);
+    }
 
     private final FmeaHeaderMapper headerMapper = mock(FmeaHeaderMapper.class);
     private final FmeaStructureMapper structureMapper = mock(FmeaStructureMapper.class);
@@ -130,5 +144,94 @@ class FmeaAiConfirmTests {
         assertEquals("增加压力闭环校准", actionCaptor.getValue().getDescription());
         verify(access).requireMember(1L);
         verify(lifecycle).beginBusinessWrite(1L);
+    }
+
+    @Test
+    void pfmeaCandidateWithoutWorkElementAttachesToProcessStep() {
+        FmeaHeader header = new FmeaHeader();
+        header.setId(1L);
+        header.setProjectId(1L);
+        header.setFmeaType("PFMEA");
+        header.setStatus("草稿");
+        FmeaStructure step = new FmeaStructure();
+        step.setId(10L);
+        step.setFmeaId(1L);
+        step.setNodeType("过程步骤");
+        step.setName("020 电阻膜检验");
+        when(headerMapper.selectOne(any())).thenReturn(header);
+        when(headerMapper.selectById(1L)).thenReturn(header);
+        when(structureMapper.selectBatchIds(any())).thenReturn(List.of(step));
+        when(structureMapper.selectList(any())).thenReturn(List.of());
+        when(rowMapper.selectList(any())).thenReturn(List.of());
+        when(characteristicMapper.selectList(any())).thenReturn(List.of());
+        when(apMatrix.lookup(8, 5, 3)).thenReturn("H");
+        doAnswer(invocation -> {
+            FmeaRow row = invocation.getArgument(0);
+            row.setId(701L);
+            return 1;
+        }).when(rowMapper).insert(any(FmeaRow.class));
+
+        FmeaAiDraft.Candidate candidate = new FmeaAiDraft.Candidate(
+                10L, null, null, null,
+                "检验电阻膜阻值", "主要功能", "阻值公差 ±1%",
+                List.of(new FmeaAiDraft.Characteristic("CC-02", "膜层阻值", "产品特性",
+                        "±1%", true, "CC")),
+                "PLANT", "下工序", "客户贴装后阻值超差", 8, "阻值检验漏判",
+                "METHOD", "法", "检验程序参数未锁定", "参数权限锁定", 5,
+                "首件比对", 3, "H", "增加程序防篡改", "预防", "程序漂移会漏判");
+
+        Map<String, Object> result = service.confirmAiDraft(1L, "PFMEA",
+                new FmeaAiConfirmRequest(List.of(candidate)));
+
+        assertEquals(1, result.get("rowsCreated"));
+        assertEquals(0, result.get("workElementsCreated"));
+        assertTrue(Boolean.TRUE.equals(result.get("functionApplied")));
+        verify(structureMapper, never()).insert(any(FmeaStructure.class));
+
+        ArgumentCaptor<FmeaRow> rowCaptor = ArgumentCaptor.forClass(FmeaRow.class);
+        verify(rowMapper).insert(rowCaptor.capture());
+        assertEquals(10L, rowCaptor.getValue().getStructureId());
+        assertEquals("H", rowCaptor.getValue().getAp());
+    }
+
+    @Test
+    void duplicateDraftRowIsSkipped() {
+        FmeaHeader header = new FmeaHeader();
+        header.setId(1L);
+        header.setProjectId(1L);
+        header.setFmeaType("PFMEA");
+        header.setStatus("草稿");
+        FmeaStructure step = new FmeaStructure();
+        step.setId(10L);
+        step.setFmeaId(1L);
+        step.setNodeType("过程步骤");
+        step.setName("020 电阻膜检验");
+        FmeaRow existing = new FmeaRow();
+        existing.setStructureId(10L);
+        existing.setImpactScope("下工序");
+        existing.setFeDesc("客户贴装后阻值超差");
+        existing.setFmDesc("阻值检验漏判");
+        existing.setFcDesc("检验程序参数未锁定");
+        when(headerMapper.selectOne(any())).thenReturn(header);
+        when(headerMapper.selectById(1L)).thenReturn(header);
+        when(structureMapper.selectBatchIds(any())).thenReturn(List.of(step));
+        when(structureMapper.selectList(any())).thenReturn(List.of());
+        when(rowMapper.selectList(any())).thenReturn(List.of(existing));
+        when(characteristicMapper.selectList(any())).thenReturn(List.of());
+        when(apMatrix.lookup(8, 5, 3)).thenReturn("H");
+
+        FmeaAiDraft.Candidate candidate = new FmeaAiDraft.Candidate(
+                10L, null, null, null,
+                "检验电阻膜阻值", "主要功能", "阻值公差 ±1%", List.of(),
+                "PLANT", "下工序", "客户贴装后阻值超差", 8, "阻值检验漏判",
+                "METHOD", "法", "检验程序参数未锁定", "参数锁定", 5,
+                "首件比对", 3, "H", null, "预防", null);
+
+        Map<String, Object> result = service.confirmAiDraft(1L, "PFMEA",
+                new FmeaAiConfirmRequest(List.of(candidate)));
+
+        assertEquals(0, result.get("rowsCreated"));
+        assertEquals(1, result.get("rowsSkipped"));
+        verify(rowMapper, never()).insert(any(FmeaRow.class));
     }
 }
