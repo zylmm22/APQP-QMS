@@ -3,8 +3,13 @@ package com.apqp.tools.fmea.controller;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.apqp.common.core.R;
 import com.apqp.tools.fmea.dto.FmeaAiCauseRequest;
+import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
 import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
 import com.apqp.tools.fmea.dto.FmeaAiDraft;
+import com.apqp.tools.fmea.dto.FmeaAiFailureRequest;
+import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
+import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
+import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
 import com.apqp.tools.fmea.dto.FmeaAiScoreRequest;
 import com.apqp.tools.fmea.service.FmeaAiService;
 import jakarta.validation.Valid;
@@ -45,6 +50,44 @@ public class FmeaAiController {
     @SaCheckPermission("fmea.edit")
     public R<String> resolveAp(@Valid @RequestBody FmeaAiScoreRequest request) {
         return R.ok(fmeaAiService.resolveAp(request));
+    }
+
+    /* ------------------ 分层推导：功能 → 特性 → 失效链 ------------------ */
+
+    @PostMapping("/layers/functions")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiFunctionDraft> inferFunctions(@RequestParam Long projectId,
+                                                 @RequestParam(defaultValue = "PFMEA") String type,
+                                                 @RequestParam Long structureId) {
+        return R.ok(fmeaAiService.inferFunctions(projectId, type, structureId));
+    }
+
+    @PostMapping("/layers/characteristics")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiCharacteristicDraft> inferCharacteristics(
+            @RequestParam Long projectId,
+            @RequestParam(defaultValue = "PFMEA") String type,
+            @RequestParam Long structureId,
+            @Valid @RequestBody FmeaAiFunctionSelectionRequest request) {
+        return R.ok(fmeaAiService.inferCharacteristics(projectId, type, structureId, request));
+    }
+
+    @PostMapping("/layers/failures")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiDraft> inferFailures(@RequestParam Long projectId,
+                                        @RequestParam(defaultValue = "PFMEA") String type,
+                                        @RequestParam Long structureId,
+                                        @Valid @RequestBody FmeaAiFailureRequest request) {
+        return R.ok(fmeaAiService.inferFailures(projectId, type, structureId, request));
+    }
+
+    /** 只采纳功能/特性：不创建失效行。 */
+    @PostMapping("/layers/profile")
+    @SaCheckPermission("fmea.edit")
+    public R<Map<String, Object>> applyProfile(@RequestParam Long projectId,
+                                               @RequestParam(defaultValue = "PFMEA") String type,
+                                               @Valid @RequestBody FmeaAiProfileRequest request) {
+        return R.ok(fmeaAiService.applyProfile(projectId, type, request));
     }
 
     @PostMapping("/confirm")

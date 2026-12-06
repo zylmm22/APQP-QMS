@@ -5,22 +5,21 @@ import {
   fmeaAiApi,
   type FmeaAiCandidate,
   type FmeaAiCharacteristic,
-  type FmeaAiConfirmResult,
-  type FmeaAiDraft,
-  type FmeaAiMode,
+  type FmeaAiCharacteristicRow,
+  type FmeaAiFailureRow,
+  type FmeaAiFunctionRef,
+  type FmeaAiFunctionRow,
   type FmeaAiType,
 } from '@/api/fmea'
+import FmeaAiFunctionTable from './FmeaAiFunctionTable.vue'
+import FmeaAiCharacteristicTable from './FmeaAiCharacteristicTable.vue'
+import FmeaAiFailureTable from './FmeaAiFailureTable.vue'
 
 interface StructureOption {
   id: string
   name: string
   nodeType: string
   depth: number
-}
-
-interface CandidateDraft extends FmeaAiCandidate {
-  selected: boolean
-  apVersion: number
 }
 
 const props = defineProps<{
@@ -36,199 +35,314 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  saved: [result: FmeaAiConfirmResult]
+  saved: []
 }>()
 
-const mode = ref<FmeaAiMode>('FULL')
+/** LAYERS：功能 → 特性 → 失效链；CAUSES：对已有失效模式推导原因。 */
+const wizardMode = ref<'LAYERS' | 'CAUSES'>('LAYERS')
+const step = ref(0)
 const structureId = ref('')
 const failureMode = ref('')
 const knownSeverity = ref<number | null>(null)
-const busy = ref(false)
-const candidates = ref<CandidateDraft[]>([])
+const functions = ref<FmeaAiFunctionRow[]>([])
+const characteristics = ref<FmeaAiCharacteristicRow[]>([])
+const failures = ref<FmeaAiFailureRow[]>([])
 const warnings = ref<string[]>([])
 const modelName = ref('')
+const busyLayer = ref<'functions' | 'characteristics' | 'failures' | null>(null)
+const saving = ref(false)
 let requestId = 0
 
-const providerLabel = computed(() => props.provider === 'OLLAMA' ? '本地 Ollama' : '云端兼容服务')
-const selectedCount = computed(() => candidates.value.filter((item) => item.selected).length)
-const allSelected = computed(() =>
-  candidates.value.length > 0 && candidates.value.every((item) => item.selected))
+const busy = computed(() => busyLayer.value !== null || saving.value)
+const providerLabel = computed(() =>
+  props.provider === 'OLLAMA' ? '本地 Ollama' : '云端兼容服务')
 const currentStructure = computed(() =>
   props.structures.find((item) => item.id === structureId.value) ?? null)
+const selectedFunctions = computed(() => functions.value.filter((item) => item.selected))
+const selectedCharacteristics = computed(() =>
+  characteristics.value.filter((item) => item.selected
+    && selectedFunctions.value.some((fn) => fn.key === item.functionKey)))
+const selectedFailures = computed(() => failures.value.filter((item) => item.selected))
 
 watch(() => props.modelValue, (open) => {
   if (!open) return
   requestId += 1
-  mode.value = props.initialFailureMode ? 'CAUSES' : 'FULL'
-  structureId.value = props.initialStructureId
-    ?? props.structures[0]?.id
-    ?? ''
+  wizardMode.value = props.initialFailureMode ? 'CAUSES' : 'LAYERS'
+  structureId.value = props.initialStructureId ?? props.structures[0]?.id ?? ''
   failureMode.value = props.initialFailureMode ?? ''
   knownSeverity.value = null
-  candidates.value = []
-  warnings.value = []
-  modelName.value = ''
+  resetDraft()
+})
+
+watch([structureId, wizardMode], () => {
+  requestId += 1
+  resetDraft()
 })
 
 watch([() => props.projectId, () => props.type], () => {
   if (!props.modelValue) return
   requestId += 1
-  busy.value = false
-  candidates.value = []
-  warnings.value = []
-  modelName.value = ''
+  busyLayer.value = null
+  resetDraft()
 })
 
-watch([structureId, mode], () => {
-  candidates.value = []
+function resetDraft() {
+  step.value = 0
+  functions.value = []
+  characteristics.value = []
+  failures.value = []
   warnings.value = []
   modelName.value = ''
-})
+}
 
 function close() {
   if (busy.value) return
   emit('update:modelValue', false)
 }
 
-function draftFrom(candidate: FmeaAiCandidate): CandidateDraft {
+function functionRef(item: FmeaAiFunctionRow): FmeaAiFunctionRef {
   return {
-    ...candidate,
-    characteristics: candidate.characteristics.map((item) => ({ ...item })),
-    selected: true,
-    apVersion: 0,
+    functionDesc: item.functionDesc.trim(),
+    functionCategory: item.functionCategory?.trim() || null,
+    requirement: item.requirement?.trim() || null,
   }
 }
 
-async function generate() {
-  if (!props.projectId || !structureId.value || busy.value) return
-  if (mode.value === 'CAUSES' && !failureMode.value.trim()) {
-    ElMessage.warning('请输入当前失效模式')
-    return
+function functionDescOf(item: FmeaAiCharacteristicRow): string {
+  return functions.value.find((fn) => fn.key === item.functionKey)?.functionDesc.trim() ?? ''
+}
+
+function toCharacteristic(item: FmeaAiCharacteristicRow | FmeaAiCharacteristic): FmeaAiCharacteristic {
+  const special = Boolean(item.isSpecial)
+  return {
+    code: item.code?.trim() || null,
+    charName: item.charName.trim(),
+    category: item.category?.trim() || null,
+    technicalRequirement: item.technicalRequirement?.trim() || null,
+    isSpecial: special,
+    specialSymbol: special ? (item.specialSymbol?.trim() || 'CC/SC') : null,
   }
-  const currentRequest = ++requestId
-  busy.value = true
+}
+
+async function generateFunctions() {
+  if (!props.projectId || !structureId.value || busy.value) return
+  const token = ++requestId
+  busyLayer.value = 'functions'
   try {
-    const result: FmeaAiDraft = mode.value === 'FULL'
-      ? await fmeaAiApi.analyze(props.projectId, props.type, structureId.value)
-      : await fmeaAiApi.inferCauses(props.projectId, props.type, {
-        structureId: structureId.value,
-        failureMode: failureMode.value.trim(),
-        severity: knownSeverity.value,
-      })
-    if (currentRequest !== requestId || !props.modelValue) return
-    candidates.value = result.candidates.map(draftFrom)
+    const result = await fmeaAiApi.inferFunctions(props.projectId, props.type, structureId.value)
+    if (token !== requestId || !props.modelValue) return
+    functions.value = result.functions.map((item, index) => ({
+      ...item,
+      key: `fn-${index}`,
+      selected: true,
+    }))
+    characteristics.value = []
+    failures.value = []
     warnings.value = result.warnings ?? []
     modelName.value = result.model
   } catch {
-    // 请求层已显示具体错误；保留本次输入和已有草稿。
+    // 请求层已提示失败原因，保留已有草稿
   } finally {
-    if (currentRequest === requestId) busy.value = false
+    if (token === requestId) busyLayer.value = null
   }
 }
 
-async function recalcAp(candidate: CandidateDraft) {
-  const version = ++candidate.apVersion
-  if (!candidate.severity || !candidate.occurrence || !candidate.detection) {
-    candidate.actionPriority = null
+async function generateCharacteristics() {
+  if (!props.projectId || !structureId.value || busy.value) return
+  if (!selectedFunctions.value.length) {
+    ElMessage.warning('请先勾选至少一个功能')
+    return
+  }
+  const token = ++requestId
+  busyLayer.value = 'characteristics'
+  try {
+    const result = await fmeaAiApi.inferCharacteristics(props.projectId, props.type,
+      structureId.value, selectedFunctions.value.map(functionRef))
+    if (token !== requestId || !props.modelValue) return
+    const keyByDesc = new Map(selectedFunctions.value.map((item) => [item.functionDesc.trim(), item.key]))
+    characteristics.value = result.characteristics.map((item, index) => ({
+      ...item,
+      key: `ch-${index}`,
+      functionKey: keyByDesc.get(item.functionDesc.trim()) ?? selectedFunctions.value[0].key,
+      selected: true,
+    }))
+    failures.value = []
+    warnings.value = result.warnings ?? []
+    modelName.value = result.model
+  } catch {
+    // 请求层已提示
+  } finally {
+    if (token === requestId) busyLayer.value = null
+  }
+}
+
+async function generateFailures() {
+  if (!props.projectId || !structureId.value || busy.value) return
+  if (!selectedFunctions.value.length) {
+    ElMessage.warning('请先勾选至少一个功能')
+    return
+  }
+  const token = ++requestId
+  busyLayer.value = 'failures'
+  try {
+    const result = await fmeaAiApi.inferFailures(props.projectId, props.type, structureId.value,
+      selectedFunctions.value.map(functionRef),
+      selectedCharacteristics.value.map((item) => ({
+        functionDesc: functionDescOf(item),
+        characteristic: toCharacteristic(item),
+      })))
+    if (token !== requestId || !props.modelValue) return
+    failures.value = result.candidates.map((item, index) => ({
+      ...item,
+      key: `fm-${index}`,
+      selected: true,
+      apVersion: 0,
+    }))
+    warnings.value = result.warnings ?? []
+    modelName.value = result.model
+  } catch {
+    // 请求层已提示
+  } finally {
+    if (token === requestId) busyLayer.value = null
+  }
+}
+
+async function generateCauses() {
+  if (!props.projectId || !structureId.value || busy.value) return
+  if (!failureMode.value.trim()) {
+    ElMessage.warning('请输入当前失效模式')
+    return
+  }
+  const token = ++requestId
+  busyLayer.value = 'failures'
+  try {
+    const result = await fmeaAiApi.inferCauses(props.projectId, props.type, {
+      structureId: structureId.value,
+      failureMode: failureMode.value.trim(),
+      severity: knownSeverity.value,
+    })
+    if (token !== requestId || !props.modelValue) return
+    failures.value = result.candidates.map((item, index) => ({
+      ...item,
+      key: `fm-${index}`,
+      selected: true,
+      apVersion: 0,
+    }))
+    warnings.value = result.warnings ?? []
+    modelName.value = result.model
+  } catch {
+    // 请求层已提示
+  } finally {
+    if (token === requestId) busyLayer.value = null
+  }
+}
+
+async function recalcAp(row: FmeaAiFailureRow) {
+  const version = ++row.apVersion
+  if (!row.severity || !row.occurrence || !row.detection) {
+    row.actionPriority = null
     return
   }
   try {
-    const ap = await fmeaAiApi.resolveAp(
-      candidate.severity, candidate.occurrence, candidate.detection)
-    if (version === candidate.apVersion) candidate.actionPriority = ap
+    const ap = await fmeaAiApi.resolveAp(row.severity, row.occurrence, row.detection)
+    if (version === row.apVersion) row.actionPriority = ap
   } catch {
-    if (version === candidate.apVersion) candidate.actionPriority = null
+    if (version === row.apVersion) row.actionPriority = null
   }
 }
 
-function toggleAll() {
-  const selected = !allSelected.value
-  candidates.value.forEach((item) => { item.selected = selected })
+function toggleFunctions() {
+  const select = !selectedFunctions.value.length
+  functions.value.forEach((item) => { item.selected = select })
 }
 
-function addCharacteristic(candidate: CandidateDraft) {
-  candidate.characteristics.push({
-    code: null,
-    charName: '',
-    category: props.type === 'PFMEA' ? '过程特性' : '产品特性',
-    technicalRequirement: '',
-    isSpecial: false,
-    specialSymbol: null,
-  })
+function toggleCharacteristics() {
+  const select = !selectedCharacteristics.value.length
+  characteristics.value.forEach((item) => { item.selected = select })
 }
 
-function removeCharacteristic(candidate: CandidateDraft, index: number | string) {
-  candidate.characteristics.splice(Number(index), 1)
-}
-
-function characteristicSummary(candidate: CandidateDraft): string {
-  return candidate.characteristics
-    .map((item) => `${item.code ? `[${item.code}] ` : ''}${item.charName.trim()}`
-      + `${item.isSpecial ? ` ${item.specialSymbol || 'CC/SC'}` : ''}`)
-    .filter(Boolean)
-    .join('；')
-}
-
-function normalizedPayload(candidate: CandidateDraft): FmeaAiCandidate {
-  const characteristics: FmeaAiCharacteristic[] = candidate.characteristics
-    .filter((item) => item.charName.trim())
-    .map((item) => ({
-      ...item,
-      code: item.code?.trim() || null,
-      charName: item.charName.trim(),
-      technicalRequirement: item.technicalRequirement?.trim() || null,
-      category: item.category?.trim() || null,
-      specialSymbol: item.isSpecial ? item.specialSymbol?.trim() || 'CC/SC' : null,
-    }))
-  return {
-    ...candidate,
-    functionDesc: candidate.functionDesc.trim(),
-    functionCategory: candidate.functionCategory?.trim() || null,
-    requirement: candidate.requirement?.trim() || null,
-    characteristics,
-    effectDescription: candidate.effectDescription.trim(),
-    failureMode: candidate.failureMode.trim(),
-    causeCategory: causeCategory(candidate.causeType) ?? candidate.causeCategory,
-    causeDescription: candidate.causeDescription.trim(),
-    preventionControls: candidate.preventionControls.trim(),
-    detectionControls: candidate.detectionControls.trim(),
-    suggestedOptimization: candidate.suggestedOptimization.trim(),
-    rationale: candidate.rationale.trim(),
+function nextStep() {
+  if (step.value === 0 && !selectedFunctions.value.length) {
+    ElMessage.warning('请至少勾选一个功能')
+    return
   }
+  step.value = Math.min(2, step.value + 1)
 }
 
-function causeCategory(type: string | null): string | null {
-  return {
-    MAN: '人',
-    MACHINE: '机',
-    MATERIAL: '料',
-    METHOD: '法',
-    ENVIRONMENT: '环',
-  }[type ?? ''] ?? null
+function prevStep() {
+  step.value = Math.max(0, step.value - 1)
 }
 
-function syncCauseCategory(candidate: CandidateDraft) {
-  candidate.causeCategory = causeCategory(candidate.causeType)
-}
-
-function syncWorkElementCategory(candidate: CandidateDraft) {
-  candidate.causeType = candidate.workElementCategory
-  candidate.causeCategory = causeCategory(candidate.causeType)
-}
-
-async function save() {
+async function saveProfile() {
   if (busy.value) return
-  const selected = candidates.value.filter((item) => item.selected)
+  const fn = selectedFunctions.value[0]
+  if (!fn) {
+    ElMessage.warning('请先勾选一个功能')
+    return
+  }
+  saving.value = true
+  try {
+    const result = await fmeaAiApi.applyProfile(props.projectId, props.type, {
+      structureId: structureId.value,
+      functionDesc: fn.functionDesc.trim() || null,
+      functionCategory: fn.functionCategory?.trim() || null,
+      requirement: fn.requirement?.trim() || null,
+      characteristics: selectedCharacteristics.value.map(toCharacteristic),
+    })
+    emit('saved')
+    ElMessage.success(`已保存功能/特性：新增 ${result.characteristicsCreated} 条特性`
+      + (result.characteristicsSkipped ? `，跳过 ${result.characteristicsSkipped} 条重复` : ''))
+  } catch {
+    // 请求层已提示
+  } finally {
+    saving.value = false
+  }
+}
+
+function toCandidate(row: FmeaAiFailureRow): FmeaAiCandidate {
+  const fn = functions.value.find((item) =>
+    item.functionDesc.trim() === (row.functionDesc ?? '').trim())
+  const characteristicsForRow = selectedCharacteristics.value
+    .filter((item) => functionDescOf(item) === (fn?.functionDesc ?? row.functionDesc ?? ''))
+    .map(toCharacteristic)
+  return {
+    structureId: structureId.value,
+    workElementName: null,
+    workElementCategory: null,
+    processStepFunction: props.type === 'PFMEA'
+      ? (fn?.functionDesc ?? row.functionDesc) : null,
+    functionDesc: fn?.functionDesc ?? row.functionDesc,
+    functionCategory: fn?.functionCategory ?? row.functionCategory,
+    requirement: fn?.requirement ?? row.requirement,
+    characteristics: characteristicsForRow.length
+      ? characteristicsForRow : (row.characteristics ?? []),
+    effectLevel: row.effectLevel,
+    impactScope: row.impactScope,
+    effectDescription: row.effectDescription.trim(),
+    severity: row.severity,
+    failureMode: row.failureMode.trim(),
+    causeType: row.causeType,
+    causeCategory: row.causeCategory,
+    causeDescription: row.causeDescription.trim(),
+    preventionControls: row.preventionControls.trim(),
+    occurrence: row.occurrence,
+    detectionControls: row.detectionControls.trim(),
+    detection: row.detection,
+    actionPriority: row.actionPriority,
+    suggestedOptimization: row.suggestedOptimization.trim(),
+    actionType: row.actionType,
+    rationale: row.rationale.trim(),
+  }
+}
+
+async function saveFailures() {
+  if (busy.value) return
+  const selected = selectedFailures.value
   if (!selected.length) {
     ElMessage.warning('请至少勾选一条候选')
     return
   }
   for (const item of selected) {
-    if (props.type === 'PFMEA' && currentStructure.value?.nodeType !== '工作要素'
-        && !item.workElementName?.trim()) {
-      ElMessage.warning('每条候选都必须填写结构 3 工作要素')
-      return
-    }
     if (!item.failureMode.trim() || !item.causeDescription.trim()) {
       ElMessage.warning('每条候选都必须填写失效模式 FM 和失效原因 FC')
       return
@@ -238,38 +352,29 @@ async function save() {
       return
     }
   }
-  busy.value = true
+  saving.value = true
   try {
-    const result = await fmeaAiApi.confirm(
-      props.projectId, props.type, selected.map(normalizedPayload),
-    )
-    emit('saved', result)
+    const result = await fmeaAiApi.confirm(props.projectId, props.type,
+      selected.map(toCandidate))
+    emit('saved')
     emit('update:modelValue', false)
-    ElMessage.success(
-      `已写入 ${result.workElementsCreated} 个结构 3、${result.rowsCreated} 条分析行、`
-        + `${result.characteristicsCreated} 条特性`
-        + `${result.actionsCreated ? `、${result.actionsCreated} 条措施` : ''}`,
-    )
+    ElMessage.success(`已写入 ${result.rowsCreated} 条分析行、${result.characteristicsCreated} 条特性`
+      + (result.rowsSkipped ? `，跳过 ${result.rowsSkipped} 条重复` : ''))
+    if (result.functionCollapsed) {
+      ElMessage.warning('同一节点只能保存第一条功能，其余功能仅用于推导')
+    }
   } catch {
-    // 请求层显示失败原因；保留草稿供工程师继续修改。
+    // 请求层已提示
   } finally {
-    busy.value = false
+    saving.value = false
   }
 }
-
-const causeTypeOptions = [
-  { label: '人 MAN', value: 'MAN' },
-  { label: '机 MACHINE', value: 'MACHINE' },
-  { label: '料 MATERIAL', value: 'MATERIAL' },
-  { label: '法 METHOD', value: 'METHOD' },
-  { label: '环 ENVIRONMENT', value: 'ENVIRONMENT' },
-]
 </script>
 
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="AI 辅助推导（确认后才写入）"
+    :title="wizardMode === 'LAYERS' ? 'AI 分层推导（确认后才写入）' : 'AI 原因推导（确认后才写入）'"
     width="min(1360px, 98vw)"
     top="3vh"
     append-to-body
@@ -302,11 +407,7 @@ const causeTypeOptions = [
           :value="item.id"
         />
       </el-select>
-      <el-radio-group v-model="mode">
-        <el-radio-button value="FULL">完整推导</el-radio-button>
-        <el-radio-button value="CAUSES">原因推导</el-radio-button>
-      </el-radio-group>
-      <template v-if="mode === 'CAUSES'">
+      <template v-if="wizardMode === 'CAUSES'">
         <el-input v-model="failureMode" placeholder="当前失效模式 FM" style="width: 260px" />
         <el-input-number
           v-model="knownSeverity"
@@ -316,240 +417,110 @@ const causeTypeOptions = [
           placeholder="S"
           style="width: 100px"
         />
+        <el-button type="primary" :loading="busyLayer === 'failures'"
+                   :disabled="!aiConfigured || !structureId || busy" @click="generateCauses">
+          {{ failures.length ? '重新生成' : '生成原因候选' }}
+        </el-button>
       </template>
-      <el-button
-        type="primary"
-        :loading="busy"
-        :disabled="!aiConfigured || !structureId"
-        @click="generate"
-      >
-        {{ candidates.length ? '重新生成' : '生成候选' }}
-      </el-button>
       <span class="ai-model">
         {{ currentStructure ? `${currentStructure.nodeType} ${currentStructure.name}` : '—' }}
         · {{ modelName || '尚未生成' }}
       </span>
     </div>
 
-    <el-alert
-      v-for="(warning, index) in warnings"
-      :key="index"
-      type="warning"
-      :closable="false"
-      :title="warning"
-      style="margin-bottom: 6px"
-    />
+    <template v-if="wizardMode === 'LAYERS'">
+      <el-steps :active="step" finish-status="success" simple style="margin-bottom: 12px">
+        <el-step title="功能" :description="`已选 ${selectedFunctions.length} 条`" />
+        <el-step title="特性" :description="`已选 ${selectedCharacteristics.length} 条`" />
+        <el-step title="失效链" :description="`已选 ${selectedFailures.length} 条`" />
+      </el-steps>
 
-    <div v-if="candidates.length" class="draft-actions">
-      <el-button link type="primary" @click="toggleAll">
-        {{ allSelected ? '取消全选' : '全选' }}
-      </el-button>
-      <span>已选 {{ selectedCount }} / {{ candidates.length }}</span>
-    </div>
+      <div v-if="step === 0" class="layer-toolbar">
+        <el-button type="primary" :loading="busyLayer === 'functions'"
+                   :disabled="!aiConfigured || !structureId || busy" @click="generateFunctions">
+          {{ functions.length ? '重新生成功能' : '生成功能候选' }}
+        </el-button>
+        <el-button v-if="functions.length" link type="primary" @click="toggleFunctions">
+          {{ selectedFunctions.length ? '取消全选' : '全选' }}
+        </el-button>
+        <span class="layer-hint">
+          当前节点只能保存一个功能，多选仅用于生成特性/失效链，采纳时取第一条。
+        </span>
+      </div>
 
-    <el-table
-      v-if="candidates.length"
-      :data="candidates"
-      border
-      size="small"
-      max-height="560"
-    >
-      <el-table-column type="expand" width="42">
-        <template #default="{ row }">
-          <div class="draft-detail">
-            <section class="draft-section">
-              <h4>结构 3、功能 2 与功能 3</h4>
-              <div class="detail-grid two-column">
-                <el-form-item label="结构 3 工作要素">
-                  <el-input v-model="row.workElementName" />
-                </el-form-item>
-                <el-form-item label="4M 分类">
-                  <el-select v-model="row.workElementCategory"
-                             @change="syncWorkElementCategory(row)">
-                    <el-option
-                      v-for="item in causeTypeOptions"
-                      :key="item.value"
-                      :label="item.label"
-                      :value="item.value"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="功能 2 过程步骤" class="span-two">
-                  <el-input v-model="row.processStepFunction" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="功能 3 工作要素">
-                  <el-input v-model="row.functionDesc" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="功能分类">
-                  <el-input v-model="row.functionCategory" />
-                </el-form-item>
-                <el-form-item label="可测量要求" class="span-two">
-                  <el-input v-model="row.requirement" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-              </div>
-              <div class="characteristic-list">
-                <div v-for="(characteristic, index) in row.characteristics" :key="index"
-                     class="characteristic-row">
-                  <el-input v-model="characteristic.code" placeholder="特性编号" />
-                  <el-input v-model="characteristic.charName" placeholder="特性名称" />
-                  <el-input v-model="characteristic.category" placeholder="产品/过程特性" />
-                  <el-input v-model="characteristic.technicalRequirement" placeholder="目标值/公差" />
-                  <el-checkbox v-model="characteristic.isSpecial">特殊特性</el-checkbox>
-                  <el-input v-if="characteristic.isSpecial"
-                            v-model="characteristic.specialSymbol" placeholder="CC/SC" />
-                  <el-button link type="danger" @click="removeCharacteristic(row, index)">移除</el-button>
-                </div>
-                <el-button link type="primary" @click="addCharacteristic(row)">增加特性</el-button>
-              </div>
-            </section>
+      <div v-else-if="step === 1" class="layer-toolbar">
+        <el-button type="primary" :loading="busyLayer === 'characteristics'"
+                   :disabled="!aiConfigured || !structureId || busy" @click="generateCharacteristics">
+          {{ characteristics.length ? '重新生成特性' : '生成特性候选' }}
+        </el-button>
+        <el-button v-if="characteristics.length" link type="primary" @click="toggleCharacteristics">
+          {{ selectedCharacteristics.length ? '取消全选' : '全选' }}
+        </el-button>
+        <span class="layer-hint">
+          特性归属于上面勾选的功能；可不选特性直接进入失效链。
+        </span>
+      </div>
 
-            <section class="draft-section">
-              <h4>失效影响</h4>
-              <div class="detail-grid two-column">
-                <el-form-item label="影响层级">
-                  <el-select v-model="row.effectLevel">
-                    <el-option label="本工位/下工步" value="LINE" />
-                    <el-option label="下游工厂/客户工厂" value="PLANT" />
-                    <el-option label="终端用户" value="USER" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="严重度 S">
-                  <el-input-number v-model="row.severity" :min="1" :max="10" controls-position="right" />
-                </el-form-item>
-                <el-form-item label="影响描述" class="span-two">
-                  <el-input v-model="row.effectDescription" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-              </div>
-            </section>
+      <div v-else class="layer-toolbar">
+        <el-button type="primary" :loading="busyLayer === 'failures'"
+                   :disabled="!aiConfigured || !structureId || busy" @click="generateFailures">
+          {{ failures.length ? '重新生成失效链' : '生成失效链' }}
+        </el-button>
+        <span class="layer-hint">
+          失效链会直接挂到当前工序节点，AP 由服务端矩阵重算。
+        </span>
+      </div>
 
-            <section class="draft-section">
-              <h4>失效原因与控制</h4>
-              <div class="detail-grid two-column">
-                <el-form-item label="4M1E 分类">
-                  <el-select v-model="row.causeType" clearable @change="syncCauseCategory(row)">
-                    <el-option
-                      v-for="item in causeTypeOptions"
-                      :key="item.value"
-                      :label="item.label"
-                      :value="item.value"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="频度 O">
-                  <el-input-number v-model="row.occurrence" :min="1" :max="10" controls-position="right" />
-                </el-form-item>
-                <el-form-item label="失效原因 FC" class="span-two">
-                  <el-input v-model="row.causeDescription" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="预防控制建议 PC">
-                  <el-input v-model="row.preventionControls" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="探测控制建议 DC">
-                  <el-input v-model="row.detectionControls" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="探测度 D">
-                  <el-input-number v-model="row.detection" :min="1" :max="10" controls-position="right" />
-                </el-form-item>
-                <el-form-item label="措施类型">
-                  <el-select v-model="row.actionType">
-                    <el-option label="预防" value="预防" />
-                    <el-option label="探测" value="探测" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="优化措施" class="span-two">
-                  <el-input v-model="row.suggestedOptimization" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-                <el-form-item label="推荐依据" class="span-two">
-                  <el-input v-model="row.rationale" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                </el-form-item>
-              </div>
-            </section>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column width="46" align="center">
-        <template #default="{ row }">
-          <el-checkbox v-model="row.selected" />
-        </template>
-      </el-table-column>
-      <el-table-column label="结构 3 工作要素" min-width="160">
-        <template #default="{ row }">
-          <span class="table-text">{{ row.workElementName || '—' }}</span>
-          <el-tag v-if="row.workElementCategory" size="small" effect="plain">
-            {{ row.workElementCategory }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="功能 3" min-width="180">
-        <template #default="{ row }">
-          <el-input v-model="row.functionDesc" type="textarea" :autosize="{ minRows: 1, maxRows: 3 }" />
-        </template>
-      </el-table-column>
-      <el-table-column label="特性" min-width="160">
-        <template #default="{ row }">
-          <span class="table-text">{{ characteristicSummary(row) || '—' }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="影响 FE" min-width="180">
-        <template #default="{ row }">
-          <el-input v-model="row.effectDescription" type="textarea" :autosize="{ minRows: 1, maxRows: 3 }" />
-          <el-tag size="small" effect="plain">{{ row.effectLevel }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="失效模式 FM" min-width="150">
-        <template #default="{ row }">
-          <el-input v-model="row.failureMode" type="textarea" :autosize="{ minRows: 1, maxRows: 3 }" />
-        </template>
-      </el-table-column>
-      <el-table-column label="失效原因 FC" min-width="170">
-        <template #default="{ row }">
-          <el-input v-model="row.causeDescription" type="textarea" :autosize="{ minRows: 1, maxRows: 3 }" />
-          <el-tag v-if="row.causeCategory" size="small" effect="plain">{{ row.causeCategory }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="S" width="78">
-        <template #default="{ row }">
-          <el-input-number v-model="row.severity" :min="1" :max="10" size="small"
-                           controls-position="right" style="width: 100%" @change="recalcAp(row)" />
-        </template>
-      </el-table-column>
-      <el-table-column label="O" width="78">
-        <template #default="{ row }">
-          <el-input-number v-model="row.occurrence" :min="1" :max="10" size="small"
-                           controls-position="right" style="width: 100%" @change="recalcAp(row)" />
-        </template>
-      </el-table-column>
-      <el-table-column label="D" width="78">
-        <template #default="{ row }">
-          <el-input-number v-model="row.detection" :min="1" :max="10" size="small"
-                           controls-position="right" style="width: 100%" @change="recalcAp(row)" />
-        </template>
-      </el-table-column>
-      <el-table-column label="AP" width="66" align="center">
-        <template #default="{ row }">
-          <el-tag v-if="row.actionPriority" size="small" effect="plain">
-            {{ row.actionPriority }}
-          </el-tag>
-          <span v-else class="muted">待算</span>
-        </template>
-      </el-table-column>
-    </el-table>
+      <el-alert
+        v-for="(warning, index) in warnings"
+        :key="index"
+        type="warning"
+        :closable="false"
+        :title="warning"
+        style="margin-bottom: 6px"
+      />
 
-    <el-empty
-      v-else-if="!busy && aiConfigured"
-      :image-size="68"
-      description="尚未生成候选"
-    />
+      <FmeaAiFunctionTable v-if="step === 0 && functions.length" :rows="functions" :disabled="busy" />
+      <FmeaAiCharacteristicTable v-else-if="step === 1 && characteristics.length"
+                                 :rows="characteristics" :disabled="busy" />
+      <FmeaAiFailureTable v-else-if="step === 2 && failures.length" :rows="failures"
+                          :disabled="busy" @recalc="recalcAp" />
+      <el-empty v-else :image-size="68" description="尚未生成候选" />
+    </template>
+
+    <template v-else>
+      <el-alert
+        v-for="(warning, index) in warnings"
+        :key="index"
+        type="warning"
+        :closable="false"
+        :title="warning"
+        style="margin-bottom: 6px"
+      />
+      <FmeaAiFailureTable v-if="failures.length" :rows="failures" :disabled="busy" @recalc="recalcAp" />
+      <el-empty v-else-if="!busy" :image-size="68" description="尚未生成原因候选" />
+    </template>
 
     <template #footer>
       <el-button :disabled="busy" @click="close">取消</el-button>
-      <el-button
-        type="primary"
-        :loading="busy"
-        :disabled="!selectedCount"
-        @click="save"
-      >
-        采纳选中（{{ selectedCount }}）
+      <template v-if="wizardMode === 'LAYERS'">
+        <el-button v-if="step > 0" :disabled="busy" @click="prevStep">上一步</el-button>
+        <el-button v-if="step === 1" :disabled="busy || !selectedFunctions.length"
+                   @click="saveProfile">
+          只保存功能/特性
+        </el-button>
+        <el-button v-if="step < 2" type="primary" :disabled="busy || !selectedFunctions.length"
+                   @click="nextStep">
+          下一步
+        </el-button>
+        <el-button v-else type="primary" :loading="saving"
+                   :disabled="!selectedFailures.length" @click="saveFailures">
+          采纳选中（{{ selectedFailures.length }}）
+        </el-button>
+      </template>
+      <el-button v-else type="primary" :loading="saving"
+                 :disabled="!selectedFailures.length" @click="saveFailures">
+        采纳选中（{{ selectedFailures.length }}）
       </el-button>
     </template>
   </el-dialog>
@@ -564,76 +535,21 @@ const causeTypeOptions = [
   margin-bottom: var(--space-3);
 }
 
+.layer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.layer-hint {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
 .ai-model {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
-}
-
-.draft-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-2) 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-}
-
-.draft-detail {
-  padding: var(--space-3) var(--space-5) var(--space-5);
-  background: var(--color-bg-subtle);
-}
-
-.draft-section {
-  padding: var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
-
-  &:last-child {
-    border-bottom: 0;
-  }
-
-  h4 {
-    margin: 0 0 var(--space-3);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-sm);
-  }
-}
-
-.detail-grid {
-  display: grid;
-  gap: var(--space-3) var(--space-4);
-
-  &.two-column {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .span-two {
-    grid-column: 1 / -1;
-  }
-}
-
-.characteristic-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.characteristic-row {
-  display: grid;
-  grid-template-columns: 0.7fr 1.2fr 0.8fr 1.2fr auto 0.7fr auto;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.table-text {
-  color: var(--color-text-secondary);
-  white-space: normal;
-}
-
-@media (max-width: 900px) {
-  .detail-grid.two-column,
-  .characteristic-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>
