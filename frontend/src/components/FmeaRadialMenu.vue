@@ -73,6 +73,12 @@ function run(action: RadialAction) {
         <span>功能网</span>
         <small>Alt+Q</small>
       </button>
+      <button type="button" class="hotbox-pill ai-assist"
+              :class="{ disabled: !enabled('ai-assist') }"
+              :disabled="!enabled('ai-assist')" @click="run('ai-assist')">
+        <span>AI 推导</span>
+        <small>Alt+I</small>
+      </button>
       <button type="button" class="hotbox-pill failure-network"
               :class="{ disabled: !enabled('failure-network') }"
               :disabled="!enabled('failure-network')" @click="run('failure-network')">
@@ -236,11 +242,15 @@ function run(action: RadialAction) {
   transform: translate(-50%, -50%);
 
   &.function-network {
-    left: -68px;
+    left: -138px;
+  }
+
+  &.ai-assist {
+    left: 0;
   }
 
   &.failure-network {
-    left: 68px;
+    left: 138px;
   }
 }
 </style>

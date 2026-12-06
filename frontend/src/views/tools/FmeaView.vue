@@ -4,8 +4,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   aiApi,
   fmeaApi,
-  type AiFailureCandidate,
-  type AiFunctionCandidate,
   type FmeaCanvas,
   type FmeaAnalysisNodePayload,
   type FmeaCharacteristic,
@@ -17,6 +15,7 @@ import {
   type FmeaRowPayload,
   type FmeaStructure,
 } from '@/api/quality'
+import type { FmeaAiConfirmResult } from '@/api/fmea'
 import { baseDataApi } from '@/api/baseData'
 import { pfdApi, type PfdFlow } from '@/api/pfd'
 import { productApi } from '@/api/product'
@@ -24,6 +23,7 @@ import { useProjectStore } from '@/stores/project'
 import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import FmeaAnalysisCanvas from '@/components/FmeaAnalysisCanvas.vue'
+import FmeaAiDraftDialog from '@/components/FmeaAiDraftDialog.vue'
 import ApBadge from '@/components/ApBadge.vue'
 import { choosePfdSyncMode } from '@/utils/pfdMapping'
 import type { UiTagType } from '@/types/ui'
@@ -580,7 +580,7 @@ async function loadBaseDataOptions() {
 
 watch(() => projectStore.currentId, (id) => {
   if (ready.value && id) {
-    resetAiFunctionDraft()
+    resetAiDraft()
     selectedStructureId.value = null
     riskStructureId.value = ''
     load()
@@ -1210,7 +1210,7 @@ async function mapFromPfd() {
 function onTypeChange(value: string | number | boolean | undefined) {
   if (value !== 'DFMEA' && value !== 'PFMEA') return
   type.value = value
-  resetAiFunctionDraft()
+  resetAiDraft()
   step.value = '1'
   mode.value = 'analysis'
   selectedStructureId.value = null
@@ -1290,215 +1290,49 @@ async function loadAiStatus() {
 
 /* ================================================ 第 3 步：功能分析 */
 
-/**
- * 功能分析不单独行内编辑：与结构分析共用同一个节点编辑弹窗，
- * 点「编辑」直接打开结构节点弹窗（类型 / 名称 / 功能 / 要求）。
- *
- * 「AI 推荐功能」按 AIAG-VDA 2.3 生成草稿：功能 = 动词 + 名词，
- * 要求 = 可测量指标。草稿逐条人工确认并点「应用」后才写回节点。
- */
-const aiFunctionDialog = ref(false)
-const aiFunctionBusy = ref(false)
-const aiFunctionNodeId = ref('')
-const aiFunctionRequest = ref(0)
-const aiFunctionCandidates = ref<AiFunctionCandidate[]>([])
-const aiFunctionModel = ref('')
-const aiFunctionWarnings = ref<string[]>([])
-
-const aiFunctionNode = computed(() =>
-  aiFunctionNodeId.value ? nodeById.value.get(aiFunctionNodeId.value) ?? null : null)
-
-/** 切换项目/类型时丢弃未应用的草稿，避免把旧节点的候选写到新节点 */
-function resetAiFunctionDraft() {
-  aiFunctionRequest.value += 1
-  aiFunctionDialog.value = false
-  aiFunctionCandidates.value = []
-  aiFunctionModel.value = ''
-  aiFunctionWarnings.value = []
-}
-
-/** 与本行节点一一对应：不再弹节点下拉，避免选错元素 */
-function openAiFunctions(node: FmeaStructure) {
-  if (!canEdit.value || !projectStore.currentId) return
-  if (!aiConfigured.value) {
-    ElMessage.warning('AI 未配置，请管理员到「系统管理 → AI 配置」启用并填写模型')
-    return
-  }
-  aiFunctionRequest.value += 1
-  aiFunctionNodeId.value = node.id
-  aiFunctionCandidates.value = []
-  aiFunctionModel.value = ''
-  aiFunctionWarnings.value = []
-  aiFunctionDialog.value = true
-}
-
-async function generateAiFunctions() {
-  if (!projectStore.currentId || !aiFunctionNodeId.value) return
-  const requestId = ++aiFunctionRequest.value
-  const key = `${projectStore.currentId}|${type.value}|${aiFunctionNodeId.value}`
-  aiFunctionBusy.value = true
-  try {
-    const result = await aiApi.suggestFunctions(
-      projectStore.currentId, type.value, aiFunctionNodeId.value,
-    )
-    // 切换项目/类型/节点或关闭弹窗后，丢弃迟到的旧响应
-    if (requestId !== aiFunctionRequest.value || !aiFunctionDialog.value) return
-    if (`${result.projectId}|${result.type}|${result.structureId}` !== key) return
-    aiFunctionCandidates.value = result.candidates.map((candidate) => ({ ...candidate }))
-    aiFunctionModel.value = result.model
-    aiFunctionWarnings.value = result.warnings ?? []
-  } catch {
-    // 请求工具已显示失败原因；保留弹窗与已生成候选
-  } finally {
-    if (requestId === aiFunctionRequest.value) aiFunctionBusy.value = false
-  }
-}
-
-/** 应用单条候选：只写功能描述，要求/特性由独立节点维护。 */
-async function applyAiFunction(candidate: AiFunctionCandidate) {
-  const node = aiFunctionNode.value
-  if (!node || aiFunctionBusy.value) return
-  const functionDesc = candidate.functionDesc.trim()
-  if (!functionDesc) {
-    ElMessage.warning('功能不能为空：请写成“动词 + 名词”')
-    return
-  }
-  if (node.functionDesc) {
-    try {
-      await ElMessageBox.confirm(
-        `将覆盖「${node.name}」现有的功能描述。已有特性/要求不会被改动，是否继续？`,
-        '应用 AI 功能',
-        { type: 'warning' },
-      )
-    } catch {
-      return
-    }
-  }
-  aiFunctionBusy.value = true
-  try {
-    await fmeaApi.updateStructure(node.id, {
-      parentId: node.parentId ?? null,
-      nodeType: node.nodeType,
-      name: node.name,
-      functionDesc,
-      functionCategory: node.functionCategory,
-      requirement: node.requirement,
-      workElementCategory: node.workElementCategory,
-      posX: node.posX ?? null,
-      posY: node.posY ?? null,
-    })
-    aiFunctionDialog.value = false
-    ElMessage.success(`已写回「${node.name}」的功能描述，请人工复核`)
-    await load()
-  } catch {
-    // 请求工具已显示失败原因；失败时不关闭弹窗，保留用户编辑内容
-  } finally {
-    aiFunctionBusy.value = false
-  }
-}
-
 /* ============================================ 第 4–6 步：分析行 */
 
-/* AI 候选失效：只生成草稿，用户勾选、编辑并填写 S/O/D 后才批量保存 */
-type AiCandidateDraft = AiFailureCandidate & {
-  selected: boolean
-  severity: number | null
-  occurrence: number | null
-  detection: number | null
+const aiDraftDialog = ref(false)
+const aiDraftStructureId = ref<string | null>(null)
+const aiDraftFailureMode = ref<string | null>(null)
+
+const aiStructureOptions = computed(() => flattened.value.map((item) => ({
+  id: item.node.id,
+  name: item.node.name,
+  nodeType: item.node.nodeType,
+  depth: item.depth,
+})))
+
+function resetAiDraft() {
+  aiDraftDialog.value = false
+  aiDraftStructureId.value = null
+  aiDraftFailureMode.value = null
 }
 
-const aiCandidateDialog = ref(false)
-const aiCandidateBusy = ref(false)
-const aiCandidateStructureId = ref('')
-const aiCandidateRequest = ref(0)
-const aiCandidates = ref<AiCandidateDraft[]>([])
-const aiCandidateModel = ref('')
-const aiCandidateWarnings = ref<string[]>([])
-
-function openAiCandidates() {
+function openAiDraft(target?: { structureId: string; failureMode: string | null }) {
   if (!canEdit.value || !projectStore.currentId) return
   if (!flattened.value.length) {
     ElMessage.warning('请先在「结构分析」建立 FMEA 结构节点')
     return
   }
-  aiCandidateStructureId.value = selectedStructureId.value ?? flattened.value[0]?.node.id ?? ''
-  aiCandidates.value = []
-  aiCandidateWarnings.value = []
-  aiCandidateModel.value = ''
-  aiCandidateDialog.value = true
-}
-
-async function generateAiCandidates() {
-  if (!projectStore.currentId || !aiCandidateStructureId.value) {
-    ElMessage.warning('请先选择一个结构节点')
+  if (!aiConfigured.value) {
+    ElMessage.warning('AI 未配置，请管理员到「系统管理 → AI 配置」启用并填写模型')
     return
   }
-  const requestId = ++aiCandidateRequest.value
-  const key = `${projectStore.currentId}|${type.value}|${aiCandidateStructureId.value}`
-  aiCandidateBusy.value = true
-  try {
-    const result = await aiApi.suggestFailureCandidates(
-      projectStore.currentId, type.value, aiCandidateStructureId.value,
-    )
-    // 切换项目/类型/节点或关闭弹窗后，丢弃迟到的旧响应
-    if (requestId !== aiCandidateRequest.value || !aiCandidateDialog.value) return
-    if (`${result.projectId}|${result.type}|${result.structureId}` !== key) return
-    aiCandidates.value = result.candidates.map((candidate) => ({
-      ...candidate,
-      selected: true,
-      severity: null,
-      occurrence: null,
-      detection: null,
-    }))
-    aiCandidateModel.value = result.model
-    aiCandidateWarnings.value = result.warnings ?? []
-  } catch {
-    // 请求工具已显示失败原因；保留当前弹窗和已生成内容
-  } finally {
-    if (requestId === aiCandidateRequest.value) aiCandidateBusy.value = false
-  }
+  aiDraftStructureId.value = target?.structureId
+    ?? selectedStructureId.value
+    ?? flattened.value[0]?.node.id
+    ?? null
+  aiDraftFailureMode.value = target?.failureMode ?? null
+  aiDraftDialog.value = true
 }
 
-async function saveAiCandidates() {
-  if (!projectStore.currentId || aiCandidateBusy.value) return
-  const selected = aiCandidates.value.filter((candidate) => candidate.selected)
-  if (!selected.length) {
-    ElMessage.warning('请至少勾选一条候选')
-    return
-  }
-  for (const candidate of selected) {
-    if (!candidate.fcDesc.trim()) {
-      ElMessage.warning('每条选中的候选都必须填写失效原因 FC')
-      return
-    }
-    if (!candidate.severity || !candidate.occurrence || !candidate.detection) {
-      ElMessage.warning('请为每条选中的候选填写 S/O/D')
-      return
-    }
-  }
-  const rows: FmeaRowPayload[] = selected.map((candidate) => ({
-    structureId: aiCandidateStructureId.value,
-    feDesc: candidate.feDesc.trim(),
-    fmDesc: candidate.fmDesc.trim(),
-    fcDesc: candidate.fcDesc.trim(),
-    pcDesc: candidate.pcDesc.trim(),
-    dcDesc: candidate.dcDesc.trim(),
-    severity: candidate.severity as number,
-    occurrence: candidate.occurrence as number,
-    detection: candidate.detection as number,
-    remark: candidate.rationale.trim() ? `AI 推荐理由：${candidate.rationale.trim()}` : undefined,
-  }))
-  aiCandidateBusy.value = true
-  try {
-    const result = await fmeaApi.createRowsBulk(projectStore.currentId, type.value, rows)
-    aiCandidateDialog.value = false
-    ElMessage.success(`已保存 ${result.created} 条 AI 候选，需人工复核后发布`)
-    await load()
-  } catch {
-    // 请求工具已显示失败原因；失败时不关闭弹窗，保留用户编辑内容
-  } finally {
-    aiCandidateBusy.value = false
-  }
+function openAiDraftForStructure(node: FmeaStructure) {
+  openAiDraft({ structureId: node.id, failureMode: null })
+}
+
+async function onAiDraftSaved(_result: FmeaAiConfirmResult) {
+  await load()
 }
 
 const optimizationDialog = ref(false)
@@ -1912,6 +1746,7 @@ function exportCharacteristics() {
                               :structures="structures" :rows="rows" :selected-id="selectedStructureId"
                               :root-label="analysisObjectName"
                               :readonly="readonly" :show-failures="showNodeFailures"
+                              :ai-available="aiConfigured"
                               @select="selectStructure" @edit="openStructure"
                               @edit-node="editCanvasNode"
                               @add-node="addCanvasNode"
@@ -1919,6 +1754,7 @@ function exportCharacteristics() {
                               @delete-node="deleteStructureById"
                               @delete-row="deleteRowById"
                               @show-network="showNetwork"
+                              @ai-assist="openAiDraft"
                               @add-child="(node: FmeaStructure) => openStructure(undefined, node.id)"
                               @add-row="(node: FmeaStructure) => openAnalysisNode('failureMode', node.id)" />
         </template>
@@ -2567,11 +2403,9 @@ function exportCharacteristics() {
           <el-empty v-if="!selectedStructureRows.length" description="尚未录入失效分析" :image-size="46" />
         </section>
         <div class="inspector-footer">
-          <el-button size="small" :disabled="readonly || !aiConfigured" @click="openAiFunctions(selectedStructure)">
-            AI 推荐功能
-          </el-button>
-          <el-button size="small" :disabled="readonly || !aiConfigured" @click="openAiCandidates">
-            AI 推荐失效
+          <el-button size="small" :disabled="readonly || !aiConfigured"
+                     @click="openAiDraftForStructure(selectedStructure)">
+            AI 辅助推导
           </el-button>
         </div>
       </template>
@@ -3024,162 +2858,18 @@ function exportCharacteristics() {
       </template>
     </el-dialog>
 
-    <!-- AI 候选失效：生成草稿 → 编辑/勾选 → 填 S/O/D → 批量保存 -->
-    <el-dialog v-model="aiCandidateDialog" title="AI 候选失效（确认后才写入）" width="min(1180px, 96vw)"
-               top="5vh" :close-on-click-modal="!aiCandidateBusy"
-               :close-on-press-escape="!aiCandidateBusy" :show-close="!aiCandidateBusy">
-      <el-alert type="warning" :closable="false" show-icon style="margin-bottom: 10px"
-                :title="`只发送焦点节点及必要上下文到${aiProvider === 'OLLAMA' ? '管理员配置的本地 Ollama 地址' : '云端兼容 AI 服务'}；候选是草稿，确认前不写入、不评分、不发布。`" />
-      <div class="toolbar">
-        <el-select v-model="aiCandidateStructureId" placeholder="选择焦点结构节点"
-                   style="width: 360px; max-width: 100%">
-          <el-option v-for="item in flattened" :key="item.node.id"
-                     :label="`${'　'.repeat(item.depth)}${item.node.nodeType} ${item.node.name}`"
-                     :value="item.node.id" />
-        </el-select>
-        <el-button type="primary" :loading="aiCandidateBusy" :disabled="!aiCandidateStructureId"
-                   @click="generateAiCandidates">
-          生成候选
-        </el-button>
-        <span class="muted">
-          {{ aiProvider === 'OLLAMA' ? '本地模型' : '云端模型' }}：{{ aiCandidateModel || '—' }}
-        </span>
-        <span v-if="!aiConfigured" class="muted">AI 未配置，请管理员到「系统管理 → AI 配置」设置</span>
-      </div>
-      <el-alert v-for="(warning, index) in aiCandidateWarnings" :key="index" type="warning"
-                :closable="false" :title="warning" style="margin-bottom: 6px" />
-      <el-table :data="aiCandidates" border size="small" max-height="460" style="margin-top: 8px">
-        <el-table-column width="46" align="center">
-          <template #default="{ row }">
-            <el-checkbox v-model="row.selected" />
-          </template>
-        </el-table-column>
-        <el-table-column label="失效影响 FE" min-width="155">
-          <template #default="{ row }">
-            <el-input v-model="row.feDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="失效模式 FM" min-width="145">
-          <template #default="{ row }">
-            <el-input v-model="row.fmDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="失效原因 FC *" min-width="155">
-          <template #default="{ row }">
-            <el-input v-model="row.fcDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="建议预防控制 PC" min-width="145">
-          <template #default="{ row }">
-            <el-input v-model="row.pcDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="建议探测控制 DC" min-width="145">
-          <template #default="{ row }">
-            <el-input v-model="row.dcDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="S *" width="76">
-          <template #default="{ row }">
-            <el-input-number v-model="row.severity" :min="1" :max="10" size="small"
-                             controls-position="right" style="width: 100%" />
-          </template>
-        </el-table-column>
-        <el-table-column label="O *" width="76">
-          <template #default="{ row }">
-            <el-input-number v-model="row.occurrence" :min="1" :max="10" size="small"
-                             controls-position="right" style="width: 100%" />
-          </template>
-        </el-table-column>
-        <el-table-column label="D *" width="76">
-          <template #default="{ row }">
-            <el-input-number v-model="row.detection" :min="1" :max="10" size="small"
-                             controls-position="right" style="width: 100%" />
-          </template>
-        </el-table-column>
-        <el-table-column label="推荐理由" min-width="150">
-          <template #default="{ row }">
-            <el-input v-model="row.rationale" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-      </el-table>
-      <div class="card-hint" style="margin-top: 8px">
-        失效原因 FC 与 S/O/D 必填；保存后来源标记为 AI_ASSISTED，仍需人工复核并走正常发布流程。
-      </div>
-      <template #footer>
-        <el-button :disabled="aiCandidateBusy" @click="aiCandidateDialog = false">取消</el-button>
-        <el-button type="primary" :loading="aiCandidateBusy"
-                   :disabled="!aiCandidates.some((candidate) => candidate.selected)"
-                   @click="saveAiCandidates">
-          保存选中（{{ aiCandidates.filter((candidate) => candidate.selected).length }} 条）
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <!-- AI 推荐功能（AIAG-VDA 2.3）：生成草稿 → 人工修改 → 逐条应用 -->
-    <el-dialog v-model="aiFunctionDialog" title="AI 推荐功能与要求（应用后才写入）"
-               width="min(1020px, 96vw)" top="6vh" :close-on-click-modal="!aiFunctionBusy"
-               :close-on-press-escape="!aiFunctionBusy" :show-close="!aiFunctionBusy">
-      <el-alert type="warning" :closable="false" show-icon style="margin-bottom: 10px"
-                :title="`只发送当前结构节点及必要上下文到${aiProvider === 'OLLAMA' ? '管理员配置的本地 Ollama 地址' : '云端兼容 AI 服务'}；候选是草稿，点「应用」前不写入。`" />
-      <div class="toolbar">
-        <el-tag type="info" effect="plain">
-          {{ aiFunctionNode ? `${aiFunctionNode.nodeType} ${aiFunctionNode.name}` : '—' }}
-        </el-tag>
-        <el-button type="primary" :loading="aiFunctionBusy" :disabled="!aiFunctionNode"
-                   @click="generateAiFunctions">
-          {{ aiFunctionCandidates.length ? '重新生成' : '生成推荐' }}
-        </el-button>
-        <span class="muted">
-          {{ aiProvider === 'OLLAMA' ? '本地模型' : '云端模型' }}：{{ aiFunctionModel || '—' }}
-        </span>
-        <span v-if="!aiConfigured" class="muted">AI 未配置，请管理员到「系统管理 → AI 配置」设置</span>
-      </div>
-      <el-alert v-for="(warning, index) in aiFunctionWarnings" :key="index" type="warning"
-                :closable="false" :title="warning" style="margin-bottom: 6px" />
-      <el-table v-if="aiFunctionCandidates.length" :data="aiFunctionCandidates" border size="small"
-                max-height="440" style="margin-top: 8px">
-        <el-table-column label="功能（动词 + 名词）*" min-width="240">
-          <template #default="{ row }">
-            <el-input v-model="row.functionDesc" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="要求（可测量指标）*" min-width="240">
-          <template #default="{ row }">
-            <el-input v-model="row.requirement" type="textarea" resize="none"
-                      :autosize="REQUIREMENT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="推荐理由" min-width="180">
-          <template #default="{ row }">
-            <el-input v-model="row.rationale" type="textarea" resize="none"
-                      :autosize="LONG_TEXT_AUTOSIZE" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="90" align="center">
-          <template #default="{ row }">
-            <el-button link type="primary" size="small" :disabled="aiFunctionBusy"
-                       @click="applyAiFunction(row)">应用</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <el-empty v-else-if="!aiFunctionBusy" :image-size="72"
-                description="尚未生成候选；点「生成推荐」按 AIAG-VDA 2.3 生成功能与可测量要求" />
-      <div class="card-hint" style="margin-top: 8px">
-        功能写成“动词 + 名词”，要求写成可测量的指标（公差、性能、节拍等）；
-        应用会覆盖该节点现有功能/要求，应用后请继续人工复核。
-      </div>
-      <template #footer>
-        <el-button :disabled="aiFunctionBusy" @click="aiFunctionDialog = false">关闭</el-button>
-      </template>
-    </el-dialog>
+    <FmeaAiDraftDialog
+      v-if="projectStore.currentId"
+      v-model="aiDraftDialog"
+      :project-id="projectStore.currentId"
+      :type="type"
+      :structures="aiStructureOptions"
+      :initial-structure-id="aiDraftStructureId"
+      :initial-failure-mode="aiDraftFailureMode"
+      :ai-configured="aiConfigured"
+      :provider="aiProvider"
+      @saved="onAiDraftSaved"
+    />
   </div>
 </template>
 

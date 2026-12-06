@@ -10,6 +10,8 @@ import com.apqp.tools.fmea.dto.CharacteristicLibraryRequest;
 import com.apqp.tools.fmea.dto.CharacteristicSaveRequest;
 import com.apqp.tools.fmea.dto.CharacteristicView;
 import com.apqp.tools.fmea.dto.FmeaCanvas;
+import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
+import com.apqp.tools.fmea.dto.FmeaAiDraft;
 import com.apqp.tools.fmea.dto.FmeaPlanRequest;
 import com.apqp.tools.fmea.dto.FmeaCompleteness;
 import com.apqp.tools.fmea.dto.FmeaRowBulkRequest;
@@ -1120,6 +1122,27 @@ public class FmeaService {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
 
+    private String characteristicKey(Long structureId, String description) {
+        String text = description == null ? "" : description.replaceAll("\\s+", "").toLowerCase();
+        return structureId + "|" + text;
+    }
+
+    private String workElementKey(Long parentId, String name, String category) {
+        String text = name == null ? "" : name.replaceAll("\\s+", "").toLowerCase();
+        return parentId + "|" + text + "|" + (category == null ? "" : category);
+    }
+
+    private String workElementCategory(String code) {
+        return switch (code == null ? "" : code.trim().toUpperCase()) {
+            case "MAN" -> "人";
+            case "MACHINE" -> "机";
+            case "MATERIAL" -> "料";
+            case "METHOD" -> "法";
+            case "ENVIRONMENT" -> "环";
+            default -> null;
+        };
+    }
+
     /* ------------------------------------------------------- 分析行 */
 
     @Transactional
@@ -1169,6 +1192,224 @@ public class FmeaService {
         markDownstreamStale(header, "AI 候选被人工确认");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("created", created);
+        result.put("source", "AI_ASSISTED");
+        return result;
+    }
+
+    /**
+     * 用户确认 AI 草稿后一次性写入功能空白字段、特性、分析行和可选优化措施。
+     *
+     * <p>只填充结构节点的空功能/要求，不覆盖工程师已维护内容；AP 复用 applyRow
+     * 的矩阵校验，客户端传入的 AP 不参与落库。</p>
+     */
+    @Transactional
+    public Map<String, Object> confirmAiDraft(Long projectId, String type,
+                                               FmeaAiConfirmRequest request) {
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        boolean pfmea = "PFMEA".equals(header.getFmeaType());
+        Set<Long> structureIds = request.candidates().stream()
+                .map(FmeaAiDraft.Candidate::structureId)
+                .collect(java.util.stream.Collectors.toSet());
+        List<FmeaStructure> structures = structureMapper.selectBatchIds(structureIds);
+        if (structures.size() != structureIds.size()
+                || structures.stream().anyMatch(node -> !header.getId().equals(node.getFmeaId()))) {
+            throw new BizException("存在不属于当前 FMEA 的结构节点");
+        }
+        Map<Long, FmeaStructure> structureById = structures.stream()
+                .collect(java.util.stream.Collectors.toMap(FmeaStructure::getId, node -> node));
+        for (FmeaAiDraft.Candidate candidate : request.candidates()) {
+            if (!validScore(candidate.severity()) || !validScore(candidate.occurrence())
+                    || !validScore(candidate.detection())) {
+                throw new BizException("每条选中的候选都必须填写完整 S/O/D");
+            }
+            FmeaStructure parent = structureById.get(candidate.structureId());
+            if (pfmea && !StringUtils.hasText(candidate.workElementName())
+                    && !"工作要素".equals(parent.getNodeType())) {
+                throw new BizException("PFMEA 候选必须挂到结构 3「工作要素」");
+            }
+        }
+
+        List<FmeaStructure> existingWorkElements = structureMapper.selectList(
+                Wrappers.<FmeaStructure>lambdaQuery()
+                        .in(FmeaStructure::getParentId, structureIds)
+                        .eq(FmeaStructure::getNodeType, "工作要素"));
+        Map<String, FmeaStructure> workElementByKey = existingWorkElements.stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        node -> workElementKey(node.getParentId(), node.getName(),
+                                node.getWorkElementCategory()),
+                        node -> node, (left, right) -> left));
+        Set<Long> targetStructureIds = new HashSet<>(structureIds);
+        existingWorkElements.forEach(node -> targetStructureIds.add(node.getId()));
+        List<FmeaCharacteristic> existingCharacteristics = characteristicMapper.selectList(
+                Wrappers.<FmeaCharacteristic>lambdaQuery()
+                        .in(FmeaCharacteristic::getStructureId, targetStructureIds));
+        Set<String> characteristicKeys = existingCharacteristics.stream()
+                .map(item -> characteristicKey(item.getStructureId(), item.getDescription()))
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, Integer> characteristicSeq = new HashMap<>();
+        existingCharacteristics.forEach(item -> characteristicSeq.merge(item.getStructureId(),
+                item.getSeq() == null ? 0 : item.getSeq(), Math::max));
+
+        int rowSeq = nextRowSeq(header.getId());
+        int structureSeq = nextStructureSeq(header.getId());
+        int createdRows = 0;
+        int createdCharacteristics = 0;
+        int skippedCharacteristics = 0;
+        int createdActions = 0;
+        int createdWorkElements = 0;
+        boolean functionApplied = false;
+        List<Long> rowIds = new ArrayList<>();
+        Set<Long> functionUpdated = new HashSet<>();
+
+        for (FmeaAiDraft.Candidate candidate : request.candidates()) {
+            FmeaStructure parent = structureById.get(candidate.structureId());
+            if (pfmea && functionUpdated.add(parent.getId())
+                    && StringUtils.hasText(candidate.processStepFunction())
+                    && !StringUtils.hasText(parent.getFunctionDesc())) {
+                parent.setFunctionDesc(candidate.processStepFunction().trim());
+                structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                        .eq(FmeaStructure::getId, parent.getId())
+                        .set(FmeaStructure::getFunctionDesc, parent.getFunctionDesc()));
+                functionApplied = true;
+            }
+
+            FmeaStructure target = parent;
+            if (pfmea && StringUtils.hasText(candidate.workElementName())) {
+                String category = workElementCategory(candidate.workElementCategory());
+                String key = workElementKey(parent.getId(), candidate.workElementName(), category);
+                target = workElementByKey.get(key);
+                if (target == null) {
+                    target = new FmeaStructure();
+                    target.setFmeaId(header.getId());
+                    target.setParentId(parent.getId());
+                    target.setNodeType("工作要素");
+                    target.setName(candidate.workElementName().trim());
+                    target.setFunctionDesc(blankToNull(candidate.functionDesc()));
+                    target.setRequirement(blankToNull(candidate.requirement()));
+                    target.setWorkElementCategory(category);
+                    target.setSeq(structureSeq++);
+                    structureMapper.insert(target);
+                    workElementByKey.put(key, target);
+                    targetStructureIds.add(target.getId());
+                    createdWorkElements++;
+                    functionApplied = functionApplied
+                            || StringUtils.hasText(target.getFunctionDesc());
+                } else {
+                    if (StringUtils.hasText(candidate.functionDesc())
+                            && !StringUtils.hasText(target.getFunctionDesc())) {
+                        target.setFunctionDesc(candidate.functionDesc().trim());
+                        structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                                .eq(FmeaStructure::getId, target.getId())
+                                .set(FmeaStructure::getFunctionDesc, target.getFunctionDesc()));
+                        functionApplied = true;
+                    }
+                    if (StringUtils.hasText(candidate.requirement())
+                            && !StringUtils.hasText(target.getRequirement())) {
+                        target.setRequirement(candidate.requirement().trim());
+                        structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                                .eq(FmeaStructure::getId, target.getId())
+                                .set(FmeaStructure::getRequirement, target.getRequirement()));
+                        functionApplied = true;
+                    }
+                }
+            } else if (StringUtils.hasText(candidate.functionDesc())
+                    && !StringUtils.hasText(parent.getFunctionDesc())) {
+                parent.setFunctionDesc(candidate.functionDesc().trim());
+                structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                        .eq(FmeaStructure::getId, parent.getId())
+                        .set(FmeaStructure::getFunctionDesc, parent.getFunctionDesc()));
+                functionApplied = true;
+            }
+            if (target == parent && StringUtils.hasText(candidate.requirement())
+                    && !StringUtils.hasText(parent.getRequirement())) {
+                parent.setRequirement(candidate.requirement().trim());
+                structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                        .eq(FmeaStructure::getId, parent.getId())
+                        .set(FmeaStructure::getRequirement, parent.getRequirement()));
+                functionApplied = true;
+            }
+
+            String rowCharNo = null;
+            String rowSpecialSymbol = null;
+            for (FmeaAiDraft.Characteristic draft : candidate.characteristics() == null
+                    ? List.<FmeaAiDraft.Characteristic>of() : candidate.characteristics()) {
+                String description = draft.charName() == null ? "" : draft.charName().trim();
+                if (!StringUtils.hasText(description)
+                        || !characteristicKeys.add(characteristicKey(target.getId(), description))) {
+                    skippedCharacteristics++;
+                    continue;
+                }
+                FmeaCharacteristic item = new FmeaCharacteristic();
+                item.setFmeaId(header.getId());
+                item.setStructureId(target.getId());
+                item.setCode(blankToNull(draft.code()));
+                item.setDescription(description);
+                item.setCategory(blankToNull(draft.category()));
+                item.setTechnicalRequirement(blankToNull(draft.technicalRequirement()));
+                item.setSpecialSymbol(blankToNull(draft.specialSymbol()));
+                int seq = characteristicSeq.merge(target.getId(), 1, Integer::sum);
+                item.setSeq(seq);
+                characteristicMapper.insert(item);
+                createdCharacteristics++;
+                if (rowCharNo == null && StringUtils.hasText(item.getCode())) {
+                    rowCharNo = item.getCode();
+                }
+                if (rowSpecialSymbol == null && StringUtils.hasText(item.getSpecialSymbol())) {
+                    rowSpecialSymbol = item.getSpecialSymbol();
+                }
+            }
+            if (rowCharNo == null && candidate.characteristics() != null) {
+                rowCharNo = candidate.characteristics().stream()
+                        .map(FmeaAiDraft.Characteristic::code)
+                        .filter(StringUtils::hasText).findFirst().orElse(null);
+            }
+            if (rowSpecialSymbol == null && candidate.characteristics() != null) {
+                rowSpecialSymbol = candidate.characteristics().stream()
+                        .map(FmeaAiDraft.Characteristic::specialSymbol)
+                        .filter(StringUtils::hasText).findFirst().orElse(null);
+            }
+
+            FmeaRow row = new FmeaRow();
+            row.setFmeaId(header.getId());
+            row.setSource("AI_ASSISTED");
+            FmeaRowSaveRequest save = new FmeaRowSaveRequest(
+                    target.getId(), candidate.effectDescription(), candidate.impactScope(),
+                    candidate.failureMode(), candidate.causeDescription(), candidate.causeCategory(),
+                    candidate.preventionControls(), candidate.detectionControls(),
+                    candidate.severity(), candidate.occurrence(), candidate.detection(),
+                    null, null, rowCharNo, rowSpecialSymbol,
+                    candidate.suggestedOptimization(), null, null, "未开始",
+                    null, null, null, null, null,
+                    StringUtils.hasText(candidate.rationale())
+                            ? "AI 推荐理由：" + candidate.rationale().trim() : null);
+            applyRow(row, save, header);
+            row.setSource("AI_ASSISTED");
+            row.setSeq(rowSeq++);
+            rowMapper.insert(row);
+            rowIds.add(row.getId());
+            createdRows++;
+
+            if (StringUtils.hasText(candidate.suggestedOptimization())) {
+                String actionType = "探测".equals(candidate.actionType()) ? "探测" : "预防";
+                FmeaAction action = new FmeaAction();
+                action.setRowId(row.getId());
+                action.setActionType(actionType);
+                action.setDescription(candidate.suggestedOptimization().trim());
+                action.setStatus("未开始");
+                actionMapper.insert(action);
+                createdActions++;
+            }
+        }
+        markDownstreamStale(header, "AI 候选被人工确认");
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("rowsCreated", createdRows);
+        result.put("characteristicsCreated", createdCharacteristics);
+        result.put("characteristicsSkipped", skippedCharacteristics);
+        result.put("actionsCreated", createdActions);
+        result.put("workElementsCreated", createdWorkElements);
+        result.put("functionApplied", functionApplied);
+        result.put("rowIds", rowIds);
         result.put("source", "AI_ASSISTED");
         return result;
     }

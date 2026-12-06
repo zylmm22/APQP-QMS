@@ -17,10 +17,12 @@ const props = withDefaults(defineProps<{
   rootLabel?: string | null
   readonly?: boolean
   showFailures?: boolean
+  aiAvailable?: boolean
 }>(), {
   readonly: false,
   rootLabel: null,
   showFailures: true,
+  aiAvailable: false,
 })
 
 const emit = defineEmits<{
@@ -33,6 +35,7 @@ const emit = defineEmits<{
   'delete-node': [id: string]
   'delete-row': [id: string]
   'show-network': [kind: 'function' | 'failure']
+  'ai-assist': [payload: { structureId: string; failureMode: string | null }]
   'add-child': [node: FmeaStructure]
   'add-row': [node: FmeaStructure]
 }>()
@@ -929,7 +932,7 @@ function openContextMenu(event: MouseEvent, node: PositionedNode) {
   if (!rect) return
   activeNodeId.value = node.id
   emit('select', node.structureId || null)
-  const horizontalMargin = 166
+  const horizontalMargin = 220
   contextMenu.value = {
     node,
     x: Math.max(horizontalMargin, Math.min(rect.width - horizontalMargin, event.clientX - rect.left)),
@@ -1012,6 +1015,11 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
     emit('show-network', 'function')
   } else if (action === 'failure-network') {
     emit('show-network', 'failure')
+  } else if (action === 'ai-assist') {
+    emit('ai-assist', {
+      structureId: node.structureId,
+      failureMode: node.kind === 'failureMode' ? node.label : null,
+    })
   }
 }
 
@@ -1076,6 +1084,7 @@ function onContextKeydown(event: KeyboardEvent) {
       f: 'focus',
       q: 'function-network',
       w: 'failure-network',
+      i: 'ai-assist',
     }
     action = mapping[key] ?? null
   }
@@ -1094,6 +1103,11 @@ function onContextKeydown(event: KeyboardEvent) {
 function onNodeClick(node: PositionedNode) {
   activeNodeId.value = node.id
   emit('select', node.structureId || null)
+}
+
+function openAiAssist() {
+  if (!props.selectedId || props.readonly || !props.aiAvailable) return
+  emit('ai-assist', { structureId: props.selectedId, failureMode: null })
 }
 
 function onNodeDoubleClick(node: PositionedNode) {
@@ -1459,6 +1473,8 @@ defineExpose({
     </div>
 
     <div class="zoom-toolbar">
+      <button type="button" class="ai-trigger" title="AI 辅助推导（Alt+I）"
+              :disabled="readonly || !selectedId || !aiAvailable" @click="openAiAssist">AI</button>
       <button type="button" title="缩小" @click="zoomOut">−</button>
       <button type="button" title="放大" @click="zoomIn">＋</button>
       <button type="button" title="适应画布" @click="fit">◎</button>
@@ -1798,6 +1814,18 @@ defineExpose({
     &:hover {
       background: var(--color-bg-subtle);
       color: var(--color-text-primary);
+    }
+
+    &.ai-trigger {
+      color: var(--color-action-primary);
+      font-family: var(--font-family-mono);
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-bold);
+
+      &:disabled {
+        color: var(--color-text-disabled);
+        cursor: not-allowed;
+      }
     }
 
     &:focus-visible {

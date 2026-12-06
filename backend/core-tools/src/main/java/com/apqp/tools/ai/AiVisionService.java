@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -60,13 +61,23 @@ public class AiVisionService {
 
     /** 纯文本 JSON 生成：FMEA 候选失效等场景复用同一套传输、错误映射和宽容 JSON 解析。 */
     public JsonNode complete(String prompt) {
+        return complete(null, prompt);
+    }
+
+    /** 带系统提示词的纯文本 JSON 生成；OpenAI 兼容接口与 Ollama 使用同一种消息结构。 */
+    public JsonNode complete(String systemPrompt, String prompt) {
         AiProperties.RuntimeConfig config = requireConfigured("AI");
         if (!StringUtils.hasText(prompt)) {
             throw new BizException("AI 提示词为空");
         }
+        List<Map<String, String>> messages = new ArrayList<>();
+        if (StringUtils.hasText(systemPrompt)) {
+            messages.add(Map.of("role", "system", "content", systemPrompt));
+        }
+        messages.add(Map.of("role", "user", "content", prompt));
         Map<String, Object> body = Map.of(
                 "model", config.model(),
-                "messages", List.of(Map.of("role", "user", "content", prompt)),
+                "messages", messages,
                 "temperature", 0,
                 "max_tokens", config.maxTokens()
         );
@@ -166,10 +177,13 @@ public class AiVisionService {
      * <p>中文长文本里偶尔会出现未转义的换行/制表符，严格解析会失败，
      * 所以用宽容模式再解析一次；仍失败才报错。</p>
      */
-    private JsonNode parseJson(String content) {
+    JsonNode parseJson(String content) {
         String text = content.trim();
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
+        int objectStart = text.indexOf('{');
+        int arrayStart = text.indexOf('[');
+        boolean array = arrayStart >= 0 && (objectStart < 0 || arrayStart < objectStart);
+        int start = array ? arrayStart : objectStart;
+        int end = array ? text.lastIndexOf(']') : text.lastIndexOf('}');
         if (start < 0 || end <= start) {
             throw new BizException("AI 返回内容里没有 JSON：" + excerpt(text));
         }

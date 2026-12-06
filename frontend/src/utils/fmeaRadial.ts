@@ -20,6 +20,7 @@ export type RadialAction =
   | 'focus'
   | 'delete'
   | 'edit'
+  | 'ai-assist'
   | 'function-network'
   | 'failure-network'
 
@@ -50,14 +51,14 @@ export const RADIAL_ACTIONS: RadialActionDefinition[] = [
 ]
 
 const ALLOWED: Record<FmeaRadialNodeKind, RadialAction[]> = {
-  structure: ['parent', 'child', 'function', 'focus', 'delete', 'edit', 'function-network', 'failure-network'],
-  function: ['function', 'characteristic', 'failure', 'focus', 'delete', 'edit', 'function-network'],
-  characteristic: ['failure', 'focus', 'delete', 'edit', 'function-network'],
-  failureMode: ['cause', 'effect', 'measure', 'focus', 'delete', 'edit', 'failure-network'],
-  failureEffect: ['effect', 'cause', 'measure', 'focus', 'delete', 'edit', 'failure-network'],
-  failureCause: ['cause', 'effect', 'measure', 'focus', 'delete', 'edit', 'failure-network'],
-  preventionControl: ['measure', 'focus', 'delete', 'edit', 'failure-network'],
-  detectionControl: ['measure', 'focus', 'delete', 'edit', 'failure-network'],
+  structure: ['parent', 'child', 'function', 'focus', 'delete', 'edit', 'ai-assist', 'function-network', 'failure-network'],
+  function: ['function', 'characteristic', 'failure', 'focus', 'delete', 'edit', 'ai-assist', 'function-network'],
+  characteristic: ['failure', 'focus', 'delete', 'edit', 'ai-assist', 'function-network'],
+  failureMode: ['cause', 'effect', 'measure', 'focus', 'delete', 'edit', 'ai-assist', 'failure-network'],
+  failureEffect: ['effect', 'cause', 'measure', 'focus', 'delete', 'edit', 'ai-assist', 'failure-network'],
+  failureCause: ['cause', 'effect', 'measure', 'focus', 'delete', 'edit', 'ai-assist', 'failure-network'],
+  preventionControl: ['measure', 'focus', 'delete', 'edit', 'ai-assist', 'failure-network'],
+  detectionControl: ['measure', 'focus', 'delete', 'edit', 'ai-assist', 'failure-network'],
 }
 
 export function isRadialActionEnabled(
@@ -66,7 +67,7 @@ export function isRadialActionEnabled(
   context: RadialPermissionContext,
 ): boolean {
   if (!ALLOWED[kind].includes(action)) return false
-  if (context.readonly && ['edit', 'delete', 'parent', 'child', 'function', 'characteristic', 'failure', 'cause', 'effect', 'measure'].includes(action)) {
+  if (context.readonly && ['edit', 'delete', 'parent', 'child', 'function', 'characteristic', 'failure', 'cause', 'effect', 'measure', 'ai-assist'].includes(action)) {
     return false
   }
   if (kind === 'structure') {

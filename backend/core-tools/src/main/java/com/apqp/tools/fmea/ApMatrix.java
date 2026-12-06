@@ -35,7 +35,7 @@ public final class ApMatrix {
             new Band(9, 10, 1, 1, new int[][]{{3, 3}, {6, 2}, {10, 1}}),
             new Band(7, 8, 8, 10, new int[][]{{10, 1}}),
             new Band(7, 8, 6, 7, new int[][]{{7, 2}, {10, 1}}),
-            new Band(7, 8, 4, 5, new int[][]{{4, 2}, {7, 2}, {10, 1}}),
+            new Band(7, 8, 4, 5, new int[][]{{4, 1}, {7, 2}, {10, 1}}),
             new Band(7, 8, 2, 3, new int[][]{{7, 3}, {10, 2}}),
             new Band(7, 8, 1, 1, new int[][]{{10, 3}}),
             new Band(5, 6, 8, 10, new int[][]{{4, 2}, {7, 2}, {10, 1}}),
