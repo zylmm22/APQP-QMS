@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { FmeaAiInlineResult, FmeaAiLayer } from '@/api/fmea'
 import type { FmeaRow, FmeaStructure } from '@/api/quality'
+import FmeaAiMenu from '@/components/FmeaAiMenu.vue'
 import FmeaRadialMenu from '@/components/FmeaRadialMenu.vue'
+import {
+  aiMenuHint,
+  buildAiMenuItems,
+  type FmeaAiHighlight,
+  type FmeaAiMenuTarget,
+} from '@/utils/fmeaAiMenu'
 import {
   isRadialActionEnabled,
   type FmeaRadialNodeKind,
@@ -18,11 +26,17 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
   showFailures?: boolean
   aiAvailable?: boolean
+  fmeaType?: 'DFMEA' | 'PFMEA'
+  aiBusy?: { active: boolean; layer: FmeaAiLayer | null; nodeId?: string | null } | null
+  aiHighlight?: FmeaAiHighlight | null
 }>(), {
   readonly: false,
   rootLabel: null,
   showFailures: true,
   aiAvailable: false,
+  fmeaType: 'PFMEA',
+  aiBusy: null,
+  aiHighlight: null,
 })
 
 const emit = defineEmits<{
@@ -35,7 +49,17 @@ const emit = defineEmits<{
   'delete-node': [id: string]
   'delete-row': [id: string]
   'show-network': [kind: 'function' | 'failure']
-  'ai-assist': [payload: { structureId: string; failureMode: string | null }]
+  'ai-generate': [payload: {
+    layer: FmeaAiLayer
+    node: {
+      id: string
+      kind: NodeKind
+      structureId: string
+      rowId?: string
+      label: string
+      nodeType?: string
+    }
+  }]
   'add-child': [node: FmeaStructure]
   'add-row': [node: FmeaStructure]
 }>()
@@ -115,6 +139,12 @@ let panStart = { x: 0, y: 0, tx: 0, ty: 0 }
 let panMoved = false
 let initialViewApplied = false
 let viewBeforeFocus: { scale: number; x: number; y: number } | null = null
+
+const aiButtonRef = ref<HTMLButtonElement>()
+const aiMenuOpen = ref(false)
+const aiMenuPosition = reactive({ top: 16, right: 16 })
+let aiHoverTimer: ReturnType<typeof setTimeout> | null = null
+let revealFrame: number | null = null
 
 const MIN_SCALE = 0.2
 const MAX_SCALE = 2.5
@@ -895,6 +925,8 @@ function zoomOut() {
 
 function onWheel(event: WheelEvent) {
   closeContextMenu()
+  closeAiMenu()
+  cancelReveal()
   const factor = Math.exp(-event.deltaY * 0.0012)
   zoomAt(view.scale * factor, event.clientX, event.clientY)
 }
@@ -902,6 +934,8 @@ function onWheel(event: WheelEvent) {
 function startPan(event: PointerEvent) {
   if (event.button !== 0) return
   closeContextMenu()
+  closeAiMenu()
+  cancelReveal()
   panning.value = true
   panMoved = false
   panStart = { x: event.clientX, y: event.clientY, tx: view.x, ty: view.y }
@@ -1016,10 +1050,8 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
   } else if (action === 'failure-network') {
     emit('show-network', 'failure')
   } else if (action === 'ai-assist') {
-    emit('ai-assist', {
-      structureId: node.structureId,
-      failureMode: node.kind === 'failureMode' ? node.label : null,
-    })
+    activeNodeId.value = node.id
+    openAiMenu()
   }
 }
 
@@ -1032,6 +1064,265 @@ function runContextAction(action: RadialAction) {
 
 const activeNode = computed(() =>
   activeNodeId.value ? visibleNodeById.value.get(activeNodeId.value) ?? null : null)
+
+/* ---------------------------------------------------------- AI 气泡菜单 */
+
+const aiMenuTarget = computed<FmeaAiMenuTarget | null>(() => {
+  const node = activeNode.value
+  const structureId = node?.structureId ?? props.selectedId
+  if (!structureId) return null
+  const structure = structureById.value.get(structureId)
+  return {
+    kind: node?.kind ?? 'structure',
+    nodeType: node?.nodeType ?? structure?.nodeType ?? null,
+    hasFunction: Boolean(structure?.functionDesc?.trim()),
+  }
+})
+
+const aiMenuItems = computed(() =>
+  buildAiMenuItems(props.fmeaType, aiMenuTarget.value, props.readonly, props.aiAvailable))
+
+const aiMenuHintText = computed(() =>
+  aiMenuHint(aiMenuTarget.value, props.readonly, props.aiAvailable))
+
+const aiMenuStyle = computed(() => ({
+  top: `${aiMenuPosition.top}px`,
+  right: `${aiMenuPosition.right}px`,
+  maxHeight: `${Math.max(180, canvasSize.height - aiMenuPosition.top - 12)}px`,
+}))
+
+const aiLayerLabels: Record<FmeaAiLayer, string> = {
+  STRUCTURE: '下级结构',
+  PROCESS_STEP: '工序',
+  WORK_ELEMENT: '工作要素',
+  FUNCTION: '功能',
+  CHARACTERISTIC: '特性',
+  FAILURE: '失效链',
+  CAUSE: '失效原因',
+  EFFECT: '失效后果',
+  PREVENTION: '预防措施',
+  DETECTION: '探测措施',
+}
+
+const aiBusyLabel = computed(() => {
+  const layer = props.aiBusy?.layer
+  return layer ? `AI 正在生成${aiLayerLabels[layer]}…` : 'AI 正在生成…'
+})
+
+const aiStatusStyle = computed(() => {
+  const nodeId = props.aiBusy?.nodeId
+  const node = nodeId ? visibleNodeById.value.get(nodeId) : null
+  if (node) {
+    const left = view.x + node.x * view.scale
+    const top = view.y + (node.y + node.height) * view.scale + 6
+    if (left >= 0 && left <= canvasSize.width - 100 && top >= 0 && top <= canvasSize.height - 28) {
+      return { left: `${left}px`, top: `${top}px` }
+    }
+  }
+  return { right: 'calc(var(--space-7) + 44px)', bottom: '140px' }
+})
+
+const aiNewNodeIds = computed(() => {
+  const highlight = props.aiHighlight
+  const ids = new Set<string>()
+  if (!highlight) return ids
+  highlight.structureIds.forEach((id) => ids.add(`structure:${id}`))
+  highlight.functionStructureIds.forEach((id) => ids.add(`function:${id}`))
+  highlight.characteristicIds.forEach((id) => ids.add(`characteristic:${id}`))
+  if (!highlight.labels.length && !highlight.rowIds.length) return ids
+  const rowIds = new Set(highlight.rowIds)
+  const labels = highlight.labels.map((label) => label.trim()).filter(Boolean)
+  allCanvasNodes.value.forEach((node) => {
+    if (node.rowId && rowIds.has(node.rowId)) {
+      ids.add(node.id)
+      return
+    }
+    if (!labels.length) return
+    if (node.kind === 'failureMode') {
+      if (labels.includes(node.label.trim())) ids.add(node.id)
+      return
+    }
+    if (['failureEffect', 'failureCause', 'preventionControl', 'detectionControl']
+      .includes(node.kind)) {
+      if (labels.some((label) => node.label.trim() === label
+        || node.label.trim().startsWith(label))) {
+        ids.add(node.id)
+      }
+    }
+  })
+  return ids
+})
+
+function isAiNew(node: CanvasNode): boolean {
+  return aiNewNodeIds.value.has(node.id)
+}
+
+function measureAiMenuPosition() {
+  const host = canvasHost.value?.getBoundingClientRect()
+  const button = aiButtonRef.value?.getBoundingClientRect()
+  if (!host || !button) return
+  aiMenuPosition.top = Math.max(8, Math.round(button.top - host.top))
+  aiMenuPosition.right = Math.max(8, Math.round(host.right - button.left + 8))
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  const target = event.target
+  if (target instanceof Element && (target.closest('.ai-menu')
+    || target.closest('.ai-trigger'))) return
+  closeAiMenu()
+}
+
+function openAiMenu() {
+  if (props.readonly || props.aiBusy?.active) return
+  measureAiMenuPosition()
+  aiMenuOpen.value = true
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
+}
+
+function closeAiMenu() {
+  if (!aiMenuOpen.value) return
+  aiMenuOpen.value = false
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+}
+
+function toggleAiMenu() {
+  if (aiMenuOpen.value) closeAiMenu()
+  else openAiMenu()
+}
+
+function clearAiHover() {
+  if (aiHoverTimer != null) {
+    clearTimeout(aiHoverTimer)
+    aiHoverTimer = null
+  }
+}
+
+function onAiHover() {
+  if (aiMenuOpen.value || props.readonly || props.aiBusy?.active) return
+  clearAiHover()
+  aiHoverTimer = setTimeout(() => {
+    aiHoverTimer = null
+    openAiMenu()
+  }, 220)
+}
+
+watch(() => props.selectedId, () => closeAiMenu())
+
+function handleAiGenerate(layer: FmeaAiLayer) {
+  const target = aiMenuTarget.value
+  const node = activeNode.value
+  const structureId = node?.structureId ?? props.selectedId
+  if (!target || !structureId) {
+    closeAiMenu()
+    return
+  }
+  const structure = structureById.value.get(structureId)
+  closeAiMenu()
+  emit('ai-generate', {
+    layer,
+    node: {
+      id: node?.id ?? `structure:${structureId}`,
+      kind: node?.kind ?? 'structure',
+      structureId,
+      rowId: node?.rowId,
+      label: node?.label ?? structure?.name ?? '',
+      nodeType: node?.nodeType ?? structure?.nodeType,
+    },
+  })
+}
+
+function cancelReveal() {
+  if (revealFrame != null) {
+    cancelAnimationFrame(revealFrame)
+    revealFrame = null
+  }
+}
+
+function animateViewTo(node: PositionedNode) {
+  cancelReveal()
+  measure()
+  const targetX = canvasSize.width / 2 - node.centerX * view.scale
+  const targetY = canvasSize.height / 2 - node.centerY * view.scale
+  if (typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    view.x = targetX
+    view.y = targetY
+    return
+  }
+  const startX = view.x
+  const startY = view.y
+  const started = performance.now()
+  const duration = 220
+  const step = (now: number) => {
+    const progress = Math.min(1, (now - started) / duration)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    view.x = startX + (targetX - startX) * eased
+    view.y = startY + (targetY - startY) * eased
+    if (progress < 1) {
+      revealFrame = requestAnimationFrame(step)
+    } else {
+      revealFrame = null
+    }
+  }
+  revealFrame = requestAnimationFrame(step)
+}
+
+function findRevealNode(result: FmeaAiInlineResult): CanvasNode | null {
+  const byId = (id: string) => allCanvasNodes.value.find((node) => node.id === id) ?? null
+  for (const id of result.structureIds) {
+    const node = byId(`structure:${id}`)
+    if (node) return node
+  }
+  for (const id of result.functionStructureIds) {
+    const node = byId(`function:${id}`)
+    if (node) return node
+  }
+  for (const id of result.characteristicIds) {
+    const node = byId(`characteristic:${id}`)
+    if (node) return node
+  }
+  const labels = result.labels.map((label) => label.trim()).filter(Boolean)
+  for (const label of labels) {
+    const exact = allCanvasNodes.value.find((node) => node.label.trim() === label)
+    if (exact) return exact
+    const prefix = allCanvasNodes.value.find((node) =>
+      ['failureEffect', 'failureCause', 'preventionControl', 'detectionControl']
+        .includes(node.kind) && node.label.trim().startsWith(label))
+    if (prefix) return prefix
+  }
+  const rowIds = new Set(result.rowIds)
+  if (rowIds.size) {
+    return allCanvasNodes.value.find((node) => node.rowId && rowIds.has(node.rowId)) ?? null
+  }
+  return null
+}
+
+async function revealAiResult(result: FmeaAiInlineResult) {
+  const target = findRevealNode(result)
+  if (!target) return
+  const nextCollapsed = new Set(collapsedIds.value)
+  nextCollapsed.delete(target.id)
+  let parentId = target.parentId
+  let guard = 0
+  while (parentId && guard++ < 20) {
+    nextCollapsed.delete(parentId)
+    parentId = allCanvasNodes.value.find((node) => node.id === parentId)?.parentId ?? null
+  }
+  collapsedIds.value = nextCollapsed
+  activeNodeId.value = target.id
+  emit('select', target.structureId || null)
+  await nextTick()
+  let visible = visibleNodeById.value.get(target.id)
+  if (!visible) {
+    await focusCanvasNode(target.id)
+    visible = visibleNodeById.value.get(target.id)
+  }
+  if (visible) {
+    activeNodeId.value = target.id
+    animateViewTo(visible)
+  }
+}
+
 const focusBreadcrumb = computed(() => {
   if (!focusedNodeId.value) return []
   const chain: string[] = []
@@ -1050,6 +1341,17 @@ function onContextKeydown(event: KeyboardEvent) {
   if (target && (target.isContentEditable
     || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
     || target.closest('[contenteditable="true"]'))) return
+  if (event.key === 'Escape' && aiMenuOpen.value) {
+    event.preventDefault()
+    closeAiMenu()
+    return
+  }
+  if (event.altKey && event.key.toLowerCase() === 'i') {
+    event.preventDefault()
+    closeContextMenu()
+    openAiMenu()
+    return
+  }
   if (event.key === 'Escape') {
     const hadContextMenu = Boolean(contextMenu.value)
     if (hadContextMenu) closeContextMenu()
@@ -1084,7 +1386,6 @@ function onContextKeydown(event: KeyboardEvent) {
       f: 'focus',
       q: 'function-network',
       w: 'failure-network',
-      i: 'ai-assist',
     }
     action = mapping[key] ?? null
   }
@@ -1101,13 +1402,9 @@ function onContextKeydown(event: KeyboardEvent) {
 }
 
 function onNodeClick(node: PositionedNode) {
+  closeAiMenu()
   activeNodeId.value = node.id
   emit('select', node.structureId || null)
-}
-
-function openAiAssist() {
-  if (!props.selectedId || props.readonly || !props.aiAvailable) return
-  emit('ai-assist', { structureId: props.selectedId, failureMode: null })
 }
 
 function onNodeDoubleClick(node: PositionedNode) {
@@ -1310,6 +1607,9 @@ watch(() => props.selectedId, (id) => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onContextKeydown)
+  clearAiHover()
+  closeAiMenu()
+  cancelReveal()
 })
 
 defineExpose({
@@ -1323,6 +1623,7 @@ defineExpose({
   exportImage,
   expandAll,
   collapseAll,
+  revealAiResult,
 })
 </script>
 
@@ -1358,6 +1659,16 @@ defineExpose({
           @contextmenu.prevent.stop="openContextMenu($event, node)"
           @keydown.enter="onNodeClick(node)"
         >
+          <rect
+            v-if="isAiNew(node)"
+            :key="`ai-new-${node.id}-${aiHighlight?.nonce ?? 0}`"
+            class="ai-new-halo"
+            x="-9"
+            y="-5"
+            :width="node.width + 18"
+            :height="node.height + 10"
+            rx="8"
+          />
           <rect
             v-if="node.kind === 'structure'"
             class="structure-shape"
@@ -1455,6 +1766,15 @@ defineExpose({
                     :has-children="contextMenu.node.hasChildren" :readonly="readonly"
                     @close="closeContextMenu" @action="runContextAction" />
 
+    <FmeaAiMenu v-if="aiMenuOpen" :items="aiMenuItems" :hint="aiMenuHintText"
+                :busy="Boolean(aiBusy?.active)" :style="aiMenuStyle"
+                @generate="handleAiGenerate" @close="closeAiMenu" />
+
+    <div v-if="aiBusy?.active" class="ai-inline-status" :style="aiStatusStyle" role="status">
+      <span class="ai-status-spinner" />
+      <span>{{ aiBusyLabel }}</span>
+    </div>
+
     <div v-if="focusedNodeId" class="focus-bar">
       <span class="focus-breadcrumb">
         <template v-for="(item, index) in focusBreadcrumb" :key="`${item}-${index}`">
@@ -1473,8 +1793,15 @@ defineExpose({
     </div>
 
     <div class="zoom-toolbar">
-      <button type="button" class="ai-trigger" title="AI 辅助推导（Alt+I）"
-              :disabled="readonly || !selectedId || !aiAvailable" @click="openAiAssist">AI</button>
+      <button ref="aiButtonRef" type="button" class="ai-trigger"
+              :class="{ 'is-ai-busy': aiBusy?.active }"
+              :disabled="readonly || aiBusy?.active"
+              :aria-expanded="aiMenuOpen"
+              aria-haspopup="menu"
+              :title="aiBusy?.active ? 'AI 正在生成' : 'AI 辅助生成（Alt+I）'"
+              @click="toggleAiMenu"
+              @mouseenter="onAiHover"
+              @mouseleave="clearAiHover">AI</button>
       <button type="button" title="缩小" @click="zoomOut">−</button>
       <button type="button" title="放大" @click="zoomIn">＋</button>
       <button type="button" title="适应画布" @click="fit">◎</button>
@@ -1533,6 +1860,21 @@ defineExpose({
 .tree-node {
   cursor: pointer;
   outline: none;
+}
+
+.ai-new-halo {
+  fill: var(--color-action-primary-soft);
+  stroke: var(--color-action-primary-border);
+  stroke-width: 1.5;
+  pointer-events: none;
+  animation: ai-halo 1.6s var(--ease-standard) both;
+}
+
+@keyframes ai-halo {
+  0% { opacity: 0; }
+  14% { opacity: 1; }
+  70% { opacity: 0.85; }
+  100% { opacity: 0; }
 }
 
 .structure-shape {
@@ -1783,6 +2125,55 @@ defineExpose({
   }
 }
 
+.ai-inline-status {
+  position: absolute;
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 240px;
+  padding: 4px var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--font-size-2xs);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.ai-status-spinner {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px solid var(--color-action-primary-border);
+  border-top-color: var(--color-action-primary);
+  border-radius: 50%;
+  animation: ai-spin 0.8s linear infinite;
+}
+
+@keyframes ai-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ai-breathe {
+  0%, 100% { background: transparent; }
+  50% { background: var(--color-action-primary-soft); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-new-halo {
+    animation: none;
+    opacity: 0.9;
+  }
+
+  .ai-status-spinner {
+    animation: none;
+    border-top-color: var(--color-action-primary-border);
+  }
+}
+
 .zoom-toolbar {
   position: absolute;
   right: var(--space-7);
@@ -1821,6 +2212,10 @@ defineExpose({
       font-family: var(--font-family-mono);
       font-size: var(--font-size-sm);
       font-weight: var(--font-weight-bold);
+
+      &.is-ai-busy {
+        animation: ai-breathe 1.2s var(--ease-standard) infinite;
+      }
 
       &:disabled {
         color: var(--color-text-disabled);

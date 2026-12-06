@@ -9,6 +9,41 @@ export type FmeaAiMode =
   | 'FAILURES'
 export type FmeaAiEffectLevel = 'LINE' | 'PLANT' | 'USER'
 
+/** 画布轻量 AI 菜单的生成层级，与后端 FmeaAiInlineLayer 一一对应。 */
+export type FmeaAiLayer =
+  | 'STRUCTURE'
+  | 'PROCESS_STEP'
+  | 'WORK_ELEMENT'
+  | 'FUNCTION'
+  | 'CHARACTERISTIC'
+  | 'FAILURE'
+  | 'CAUSE'
+  | 'EFFECT'
+  | 'PREVENTION'
+  | 'DETECTION'
+
+export interface FmeaAiInlineRequest {
+  structureId: string
+  layer: FmeaAiLayer
+  nodeKind: string
+  rowId?: string | null
+  label?: string | null
+}
+
+export interface FmeaAiInlineResult {
+  layer: FmeaAiLayer
+  created: number
+  filled: number
+  skipped: number
+  structureIds: string[]
+  functionStructureIds: string[]
+  characteristicIds: string[]
+  rowIds: string[]
+  labels: string[]
+  messages: string[]
+  model: string
+}
+
 export interface FmeaAiCharacteristic {
   code: string | null
   charName: string
@@ -136,6 +171,7 @@ export interface FmeaAiProfileResult {
   functionApplied: boolean
   characteristicsCreated: number
   characteristicsSkipped: number
+  characteristicIds?: string[]
   source: 'AI_ASSISTED'
 }
 
@@ -202,5 +238,12 @@ export const fmeaAiApi = {
     post<FmeaAiConfirmResult>('/ai/fmea/layers/profile', payload, {
       params: { projectId, type },
       timeout: 60_000,
+    }),
+
+  /** 画布轻量菜单：生成 + 写入一次完成，超时与生成接口一致。 */
+  inline: (projectId: string, type: FmeaAiType, body: FmeaAiInlineRequest) =>
+    post<FmeaAiInlineResult>('/ai/fmea/inline', body, {
+      params: { projectId, type },
+      timeout: 240_000,
     }),
 }

@@ -11,8 +11,14 @@ import com.apqp.tools.fmea.dto.CharacteristicSaveRequest;
 import com.apqp.tools.fmea.dto.CharacteristicView;
 import com.apqp.tools.fmea.dto.FmeaCanvas;
 import com.apqp.tools.fmea.dto.FmeaAiConfirmRequest;
+import com.apqp.tools.fmea.dto.FmeaAiControlDraft;
 import com.apqp.tools.fmea.dto.FmeaAiDraft;
+import com.apqp.tools.fmea.dto.FmeaAiEffectDraft;
+import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
+import com.apqp.tools.fmea.dto.FmeaAiInlineLayer;
+import com.apqp.tools.fmea.dto.FmeaAiInlineWriteResult;
 import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
+import com.apqp.tools.fmea.dto.FmeaAiStructureDraft;
 import com.apqp.tools.fmea.dto.FmeaPlanRequest;
 import com.apqp.tools.fmea.dto.FmeaCompleteness;
 import com.apqp.tools.fmea.dto.FmeaRowBulkRequest;
@@ -1146,11 +1152,11 @@ public class FmeaService {
 
     private String workElementCategory(String code) {
         return switch (code == null ? "" : code.trim().toUpperCase()) {
-            case "MAN" -> "人";
-            case "MACHINE" -> "机";
-            case "MATERIAL" -> "料";
-            case "METHOD" -> "法";
-            case "ENVIRONMENT" -> "环";
+            case "MAN", "人" -> "人";
+            case "MACHINE", "机" -> "机";
+            case "MATERIAL", "料" -> "料";
+            case "METHOD", "法" -> "法";
+            case "ENVIRONMENT", "环" -> "环";
             default -> null;
         };
     }
@@ -1513,6 +1519,7 @@ public class FmeaService {
                 item.getSeq() == null ? 0 : item.getSeq(), Math::max));
         int created = 0;
         int skipped = 0;
+        List<Long> characteristicIds = new ArrayList<>();
         for (FmeaAiDraft.Characteristic draft : drafts) {
             String description = draft.charName() == null ? "" : draft.charName().trim();
             if (!StringUtils.hasText(description)
@@ -1530,6 +1537,7 @@ public class FmeaService {
             item.setSpecialSymbol(blankToNull(draft.specialSymbol()));
             item.setSeq(seq.merge(node.getId(), 1, Integer::sum));
             characteristicMapper.insert(item);
+            characteristicIds.add(item.getId());
             created++;
         }
 
@@ -1537,8 +1545,375 @@ public class FmeaService {
         result.put("functionApplied", functionApplied);
         result.put("characteristicsCreated", created);
         result.put("characteristicsSkipped", skipped);
+        result.put("characteristicIds", characteristicIds);
         result.put("source", "AI_ASSISTED");
         return result;
+    }
+
+    /* --------------------------------------- 画布轻量 AI：原地事务写入 */
+
+    /**
+     * 在指定父节点下追加直接下级结构；同名校验按父节点 + 子类型 + 名称。
+     *
+     * <p>不写 {@code sourcePfdId/stepId}：AI 生成的是人工结构，不是 PFD 映射节点。
+     * 否则下次 PFD 同步会把它当成已删除工序的遗留节点清理掉。</p>
+     */
+    @Transactional
+    public FmeaAiInlineWriteResult applyInlineStructures(
+            Long projectId, String type, Long parentId, String childType,
+            List<FmeaAiStructureDraft.StructureCandidate> candidates) {
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        Set<String> allowed = "PFMEA".equals(header.getFmeaType()) ? PFMEA_NODES : DFMEA_NODES;
+        if (!allowed.contains(childType)) {
+            throw new BizException("节点类型只能是：" + String.join(" / ", allowed));
+        }
+        FmeaStructure parent = structureMapper.selectById(parentId);
+        if (parent == null || !header.getId().equals(parent.getFmeaId())) {
+            throw new BizException("上级节点不属于当前 FMEA");
+        }
+        validateInlineChildType(header.getFmeaType(), parent.getNodeType(), childType);
+
+        Set<String> names = structureMapper.selectList(Wrappers.<FmeaStructure>lambdaQuery()
+                        .eq(FmeaStructure::getFmeaId, header.getId())
+                        .eq(FmeaStructure::getParentId, parentId)
+                        .eq(FmeaStructure::getNodeType, childType))
+                .stream().map(node -> normalizeAiText(node.getName()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        int seq = nextStructureSeq(header.getId());
+        List<Long> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        int skipped = 0;
+        List<FmeaAiStructureDraft.StructureCandidate> safeCandidates = candidates == null
+                ? List.of() : candidates;
+        for (FmeaAiStructureDraft.StructureCandidate candidate : safeCandidates) {
+            String name = candidate.name() == null ? "" : candidate.name().trim();
+            if (!StringUtils.hasText(name) || !names.add(normalizeAiText(name))) {
+                skipped++;
+                continue;
+            }
+            FmeaStructure node = new FmeaStructure();
+            node.setFmeaId(header.getId());
+            applyStructure(node, new StructureSaveRequest(parentId, childType, name,
+                    null, null, null, null), header);
+            if ("工作要素".equals(childType)) {
+                node.setWorkElementCategory(workElementCategory(candidate.workElementCategory()));
+            }
+            node.setSeq(seq++);
+            structureMapper.insert(node);
+            ids.add(node.getId());
+            labels.add(name);
+        }
+        if (skipped > 0) {
+            messages.add("已忽略 " + skipped + " 个重复或空名称的候选");
+        }
+        return new FmeaAiInlineWriteResult(ids.size(), 0, skipped, ids, null, null, null,
+                labels, messages);
+    }
+
+    /** 只补空功能字段；人工已有内容时不覆盖。 */
+    @Transactional
+    public FmeaAiInlineWriteResult applyInlineFunction(
+            Long projectId, String type, Long structureId,
+            FmeaAiFunctionDraft.FunctionCandidate function) {
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        FmeaStructure node = structureMapper.selectById(structureId);
+        if (node == null || !header.getId().equals(node.getFmeaId())) {
+            throw new BizException("结构节点不属于当前 FMEA");
+        }
+        boolean applied = false;
+        if (StringUtils.hasText(function.functionDesc())
+                && !StringUtils.hasText(node.getFunctionDesc())) {
+            node.setFunctionDesc(function.functionDesc().trim());
+            structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                    .eq(FmeaStructure::getId, node.getId())
+                    .set(FmeaStructure::getFunctionDesc, node.getFunctionDesc()));
+            applied = true;
+        }
+        if (StringUtils.hasText(function.functionCategory())
+                && !StringUtils.hasText(node.getFunctionCategory())) {
+            node.setFunctionCategory(function.functionCategory().trim());
+            structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                    .eq(FmeaStructure::getId, node.getId())
+                    .set(FmeaStructure::getFunctionCategory, node.getFunctionCategory()));
+            applied = true;
+        }
+        if (StringUtils.hasText(function.requirement())
+                && !StringUtils.hasText(node.getRequirement())) {
+            node.setRequirement(function.requirement().trim());
+            structureMapper.update(null, Wrappers.<FmeaStructure>lambdaUpdate()
+                    .eq(FmeaStructure::getId, node.getId())
+                    .set(FmeaStructure::getRequirement, node.getRequirement()));
+            applied = true;
+        }
+        List<String> messages = new ArrayList<>();
+        if (!applied) {
+            messages.add("该节点已有功能/要求，未覆盖人工内容");
+        }
+        List<String> labels = StringUtils.hasText(function.functionDesc())
+                ? List.of(function.functionDesc().trim()) : List.of();
+        return new FmeaAiInlineWriteResult(applied ? 1 : 0, 0, applied ? 0 : 1, null,
+                applied ? List.of(structureId) : List.of(), null, null, labels, messages);
+    }
+
+    /**
+     * 给一个失效模式补 FE：优先回填空 FE 行，没有空行时复制样本行新增一行。
+     *
+     * <p>复制会保留 FM/FC/PC/DC、措施与处置字段，只替换 FE/S/AP，
+     * 所以不会破坏原有失效链，也不会覆盖人工填写的 FE。</p>
+     */
+    @Transactional
+    public FmeaAiInlineWriteResult applyInlineEffects(
+            Long projectId, String type, Long structureId, Long rowId,
+            List<FmeaAiEffectDraft.EffectCandidate> effects) {
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        FmeaStructure structure = structureMapper.selectById(structureId);
+        if (structure == null || !header.getId().equals(structure.getFmeaId())) {
+            throw new BizException("结构节点不属于当前 FMEA");
+        }
+        FmeaRow sample = rowId == null ? null : rowMapper.selectById(rowId);
+        if (sample == null || !header.getId().equals(sample.getFmeaId())
+                || !structureId.equals(sample.getStructureId())) {
+            throw new BizException("失效模式样本行不属于当前节点，请刷新后重试");
+        }
+        String failureMode = sample.getFmDesc() == null ? "" : sample.getFmDesc().trim();
+        if (!StringUtils.hasText(failureMode)) {
+            throw new BizException("请先填写失效模式");
+        }
+        List<FmeaRow> group = rowMapper.selectList(Wrappers.<FmeaRow>lambdaQuery()
+                        .eq(FmeaRow::getFmeaId, header.getId())
+                        .eq(FmeaRow::getStructureId, structureId)
+                        .orderByAsc(FmeaRow::getSeq))
+                .stream()
+                .filter(item -> normalizeAiText(failureMode).equals(normalizeAiText(item.getFmDesc())))
+                .toList();
+        if (group.isEmpty()) {
+            throw new BizException("找不到该失效模式的分析行，请刷新后重试");
+        }
+        Set<String> existing = group.stream().map(item -> normalizeAiText(item.getFeDesc()))
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> used = new HashSet<>();
+        int seq = nextRowSeq(header.getId());
+        List<Long> rowIds = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        int created = 0;
+        int filled = 0;
+        int skipped = 0;
+        List<FmeaAiEffectDraft.EffectCandidate> safeEffects = effects == null
+                ? List.of() : effects;
+        for (FmeaAiEffectDraft.EffectCandidate effect : safeEffects) {
+            String description = effect.description() == null ? "" : effect.description().trim();
+            if (!StringUtils.hasText(description) || !existing.add(normalizeAiText(description))) {
+                skipped++;
+                continue;
+            }
+            Integer severity = validScore(effect.severity())
+                    ? effect.severity() : sample.getSeverity();
+            String impact = StringUtils.hasText(effect.impactScope())
+                    ? effect.impactScope().trim() : impactScopeForLevel(effect.effectLevel());
+            FmeaRow target = group.stream()
+                    .filter(item -> !used.contains(item.getId()))
+                    .filter(item -> !StringUtils.hasText(item.getFeDesc()))
+                    .findFirst().orElse(null);
+            if (target != null) {
+                used.add(target.getId());
+                target.setFeDesc(description);
+                target.setImpactScope(impact);
+                target.setSeverity(severity);
+                target.setAp(apOrNull(severity, target.getOccurrence(), target.getDetection()));
+                rowMapper.updateById(target);
+                rowIds.add(target.getId());
+                labels.add(description);
+                filled++;
+            } else {
+                FmeaRow row = copyInlineRow(sample, header.getId(), seq++);
+                row.setFeDesc(description);
+                row.setImpactScope(impact);
+                row.setSeverity(severity);
+                row.setAp(apOrNull(severity, row.getOccurrence(), row.getDetection()));
+                rowMapper.insert(row);
+                rowIds.add(row.getId());
+                labels.add(description);
+                created++;
+            }
+        }
+        if (created + filled > 0) {
+            markDownstreamStale(header, "AI 原地生成失效影响");
+        }
+        if (skipped > 0) {
+            messages.add("已忽略 " + skipped + " 条重复或为空的候选");
+        }
+        return new FmeaAiInlineWriteResult(created, filled, skipped, null, null, null,
+                rowIds, labels, messages);
+    }
+
+    /**
+     * 给一个失效原因补 PC 或 DC：空字段回填，已有内容时复制该原因的所有行新增一行。
+     */
+    @Transactional
+    public FmeaAiInlineWriteResult applyInlineControls(
+            Long projectId, String type, Long structureId, Long rowId,
+            FmeaAiInlineLayer kind, List<FmeaAiControlDraft.ControlCandidate> controls) {
+        boolean prevention = kind == FmeaAiInlineLayer.PREVENTION;
+        if (!prevention && kind != FmeaAiInlineLayer.DETECTION) {
+            throw new BizException("措施类型只能是预防或探测");
+        }
+        FmeaHeader header = requireHeaderForWrite(projectId, normalizeType(type));
+        FmeaStructure structure = structureMapper.selectById(structureId);
+        if (structure == null || !header.getId().equals(structure.getFmeaId())) {
+            throw new BizException("结构节点不属于当前 FMEA");
+        }
+        FmeaRow sample = rowId == null ? null : rowMapper.selectById(rowId);
+        if (sample == null || !header.getId().equals(sample.getFmeaId())
+                || !structureId.equals(sample.getStructureId())) {
+            throw new BizException("失效原因样本行不属于当前节点，请刷新后重试");
+        }
+        String failureMode = sample.getFmDesc() == null ? "" : sample.getFmDesc().trim();
+        String cause = sample.getFcDesc() == null ? "" : sample.getFcDesc().trim();
+        if (!StringUtils.hasText(cause)) {
+            throw new BizException("请先填写失效原因");
+        }
+        List<FmeaRow> group = rowMapper.selectList(Wrappers.<FmeaRow>lambdaQuery()
+                        .eq(FmeaRow::getFmeaId, header.getId())
+                        .eq(FmeaRow::getStructureId, structureId)
+                        .orderByAsc(FmeaRow::getSeq))
+                .stream()
+                .filter(item -> normalizeAiText(failureMode).equals(normalizeAiText(item.getFmDesc())))
+                .filter(item -> normalizeAiText(cause).equals(normalizeAiText(item.getFcDesc())))
+                .toList();
+        if (group.isEmpty()) {
+            throw new BizException("找不到该失效原因的分析行，请刷新后重试");
+        }
+        Set<String> existing = group.stream()
+                .map(item -> normalizeAiText(prevention ? item.getPcDesc() : item.getDcDesc()))
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> used = new HashSet<>();
+        int seq = nextRowSeq(header.getId());
+        List<Long> rowIds = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        int created = 0;
+        int filled = 0;
+        int skipped = 0;
+        List<FmeaAiControlDraft.ControlCandidate> safeControls = controls == null
+                ? List.of() : controls;
+        for (FmeaAiControlDraft.ControlCandidate control : safeControls) {
+            String description = control.description() == null ? "" : control.description().trim();
+            if (!StringUtils.hasText(description) || !existing.add(normalizeAiText(description))) {
+                skipped++;
+                continue;
+            }
+            Integer score = validScore(control.score()) ? control.score()
+                    : prevention ? sample.getOccurrence() : sample.getDetection();
+            FmeaRow target = group.stream()
+                    .filter(item -> !used.contains(item.getId()))
+                    .filter(item -> !StringUtils.hasText(
+                            prevention ? item.getPcDesc() : item.getDcDesc()))
+                    .findFirst().orElse(null);
+            if (target != null) {
+                used.add(target.getId());
+                if (prevention) {
+                    target.setPcDesc(description);
+                    target.setOccurrence(score);
+                } else {
+                    target.setDcDesc(description);
+                    target.setDetection(score);
+                }
+                target.setAp(apOrNull(target.getSeverity(), target.getOccurrence(),
+                        target.getDetection()));
+                rowMapper.updateById(target);
+                rowIds.add(target.getId());
+                labels.add(description);
+                filled++;
+            } else {
+                FmeaRow row = copyInlineRow(sample, header.getId(), seq++);
+                if (prevention) {
+                    row.setPcDesc(description);
+                    row.setOccurrence(score);
+                } else {
+                    row.setDcDesc(description);
+                    row.setDetection(score);
+                }
+                row.setAp(apOrNull(row.getSeverity(), row.getOccurrence(), row.getDetection()));
+                rowMapper.insert(row);
+                rowIds.add(row.getId());
+                labels.add(description);
+                created++;
+            }
+        }
+        if (created + filled > 0) {
+            markDownstreamStale(header, prevention ? "AI 原地生成预防措施" : "AI 原地生成探测措施");
+        }
+        if (skipped > 0) {
+            messages.add("已忽略 " + skipped + " 条重复或为空的候选");
+        }
+        return new FmeaAiInlineWriteResult(created, filled, skipped, null, null, null,
+                rowIds, labels, messages);
+    }
+
+    private void validateInlineChildType(String fmeaType, String parentType, String childType) {
+        boolean valid = "DFMEA".equals(fmeaType)
+                ? ("子系统".equals(childType) && "系统".equals(parentType))
+                || ("零件".equals(childType) && "子系统".equals(parentType))
+                : ("过程步骤".equals(childType) && "过程项".equals(parentType))
+                || ("工作要素".equals(childType) && "过程步骤".equals(parentType));
+        if (!valid) {
+            throw new BizException("「" + parentType + "」下不能生成「" + childType + "」");
+        }
+    }
+
+    private String apOrNull(Integer severity, Integer occurrence, Integer detection) {
+        return validScore(severity) && validScore(occurrence) && validScore(detection)
+                ? apMatrixService.lookup(severity, occurrence, detection) : null;
+    }
+
+    private String impactScopeForLevel(String level) {
+        String text = level == null ? "" : level.trim().toUpperCase();
+        if (text.contains("USER")) {
+            return "最终用户";
+        }
+        if (text.contains("PLANT")) {
+            return "下工序";
+        }
+        return "本厂";
+    }
+
+    private FmeaRow copyInlineRow(FmeaRow source, Long fmeaId, int seq) {
+        FmeaRow row = new FmeaRow();
+        row.setFmeaId(fmeaId);
+        row.setStructureId(source.getStructureId());
+        row.setSeq(seq);
+        row.setFeDesc(source.getFeDesc());
+        row.setImpactScope(source.getImpactScope());
+        row.setFmDesc(source.getFmDesc());
+        row.setFcDesc(source.getFcDesc());
+        row.setCauseCategory(source.getCauseCategory());
+        row.setPcDesc(source.getPcDesc());
+        row.setDcDesc(source.getDcDesc());
+        row.setSeverity(source.getSeverity());
+        row.setOccurrence(source.getOccurrence());
+        row.setDetection(source.getDetection());
+        row.setAp(source.getAp());
+        row.setDecision(source.getDecision());
+        row.setDecisionNote(source.getDecisionNote());
+        row.setCharNo(source.getCharNo());
+        row.setSpecialSymbol(source.getSpecialSymbol());
+        row.setActionDesc(source.getActionDesc());
+        row.setActionOwner(source.getActionOwner());
+        row.setActionDue(source.getActionDue());
+        row.setActionStatus(source.getActionStatus());
+        row.setActionTaken(source.getActionTaken());
+        row.setActionDoneAt(source.getActionDoneAt());
+        row.setPostSeverity(source.getPostSeverity());
+        row.setPostOccurrence(source.getPostOccurrence());
+        row.setPostDetection(source.getPostDetection());
+        row.setPostAp(source.getPostAp());
+        row.setRemark(source.getRemark());
+        row.setSource("AI_ASSISTED");
+        return row;
     }
 
     /**

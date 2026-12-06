@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { fmeaAiApi, type FmeaAiInlineResult, type FmeaAiLayer } from '@/api/fmea'
 import {
   aiApi,
   fmeaApi,
@@ -25,6 +26,7 @@ import FmeaAnalysisCanvas from '@/components/FmeaAnalysisCanvas.vue'
 import FmeaAiDraftDialog from '@/components/FmeaAiDraftDialog.vue'
 import ApBadge from '@/components/ApBadge.vue'
 import { choosePfdSyncMode } from '@/utils/pfdMapping'
+import type { FmeaAiHighlight } from '@/utils/fmeaAiMenu'
 import type { UiTagType } from '@/types/ui'
 
 /**
@@ -122,6 +124,7 @@ const analysisCanvasRef = ref<{
   focusStructure: (structureId: string) => Promise<void>
   focusCanvasNode: (nodeId: string) => Promise<void>
   exitFocus: () => void
+  revealAiResult: (result: FmeaAiInlineResult) => Promise<void>
 } | null>(null)
 const keyword = ref('')
 const planDialog = ref(false)
@@ -523,11 +526,11 @@ async function refreshCompleteness() {
   }
 }
 
-async function load() {
+async function load(silent = false) {
   if (!projectStore.currentId) {
     return
   }
-  loading.value = true
+  if (!silent) loading.value = true
   try {
     canvas.value = await fmeaApi.canvas(projectStore.currentId, type.value)
     await loadPfdFlows()
@@ -536,7 +539,7 @@ async function load() {
       selectedStructureId.value = flattened.value[0]?.node.id ?? null
     }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -1334,6 +1337,81 @@ async function onAiDraftSaved() {
   await load()
 }
 
+/* ------------------------- 画布轻量 AI：原地生成 ------------------------- */
+
+type AiGeneratePayload = {
+  layer: FmeaAiLayer
+  node: {
+    id: string
+    kind: string
+    structureId: string
+    rowId?: string
+    label: string
+    nodeType?: string
+  }
+}
+
+const aiInlineBusy = ref<{
+  active: boolean
+  layer: FmeaAiLayer | null
+  nodeId: string | null
+}>({ active: false, layer: null, nodeId: null })
+const aiHighlight = ref<FmeaAiHighlight | null>(null)
+let aiHighlightTimer: ReturnType<typeof setTimeout> | null = null
+
+async function handleAiGenerate(payload: AiGeneratePayload) {
+  const projectId = projectStore.currentId
+  if (!canEdit.value || !projectId || !aiConfigured.value) return
+  if (aiInlineBusy.value.active) return
+  aiInlineBusy.value = { active: true, layer: payload.layer, nodeId: payload.node.id }
+  try {
+    const result = await fmeaAiApi.inline(projectId, type.value, {
+      structureId: payload.node.structureId,
+      layer: payload.layer,
+      nodeKind: payload.node.kind,
+      rowId: payload.node.rowId ?? null,
+      label: payload.node.label,
+    })
+    if (type.value === 'PFMEA' && isolatePfdView.value
+      && ['STRUCTURE', 'PROCESS_STEP', 'WORK_ELEMENT'].includes(payload.layer)) {
+      isolatePfdView.value = false
+      ElMessage.info('已关闭「仅显示当前流程图」，方便查看新生成的工序')
+    }
+    await load(true)
+    aiHighlight.value = {
+      structureIds: result.structureIds,
+      functionStructureIds: result.functionStructureIds,
+      characteristicIds: result.characteristicIds,
+      rowIds: result.rowIds,
+      labels: result.labels,
+      nonce: Date.now(),
+    }
+    await nextTick()
+    await analysisCanvasRef.value?.revealAiResult(result)
+    const parts = [`新增 ${result.created} 项`]
+    if (result.filled) parts.push(`回填 ${result.filled} 项`)
+    if (result.skipped) parts.push(`跳过 ${result.skipped} 项`)
+    ElMessage.success({
+      message: [...parts, ...result.messages].join('；'),
+      duration: 4000,
+    })
+    if (aiHighlightTimer) clearTimeout(aiHighlightTimer)
+    aiHighlightTimer = setTimeout(() => {
+      aiHighlight.value = null
+      aiHighlightTimer = null
+    }, 2200)
+  } finally {
+    aiInlineBusy.value = { active: false, layer: null, nodeId: null }
+  }
+}
+
+onBeforeUnmount(() => {
+  if (aiHighlightTimer) {
+    clearTimeout(aiHighlightTimer)
+    aiHighlightTimer = null
+  }
+})
+
 const optimizationDialog = ref(false)
 const optimizationTarget = ref<FmeaRow | null>(null)
 const optimizationForm = reactive({
@@ -1745,7 +1823,8 @@ function exportCharacteristics() {
                               :structures="structures" :rows="rows" :selected-id="selectedStructureId"
                               :root-label="analysisObjectName"
                               :readonly="readonly" :show-failures="showNodeFailures"
-                              :ai-available="aiConfigured"
+                              :ai-available="aiConfigured" :fmea-type="type"
+                              :ai-busy="aiInlineBusy" :ai-highlight="aiHighlight"
                               @select="selectStructure" @edit="openStructure"
                               @edit-node="editCanvasNode"
                               @add-node="addCanvasNode"
@@ -1753,7 +1832,7 @@ function exportCharacteristics() {
                               @delete-node="deleteStructureById"
                               @delete-row="deleteRowById"
                               @show-network="showNetwork"
-                              @ai-assist="openAiDraft"
+                              @ai-generate="handleAiGenerate"
                               @add-child="(node: FmeaStructure) => openStructure(undefined, node.id)"
                               @add-row="(node: FmeaStructure) => openAnalysisNode('failureMode', node.id)" />
         </template>

@@ -9,6 +9,8 @@ import com.apqp.tools.fmea.dto.FmeaAiDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFailureRequest;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineRequest;
+import com.apqp.tools.fmea.dto.FmeaAiInlineResult;
 import com.apqp.tools.fmea.dto.FmeaAiProfileRequest;
 import com.apqp.tools.fmea.dto.FmeaAiScoreRequest;
 import com.apqp.tools.fmea.service.FmeaAiService;
@@ -96,5 +98,18 @@ public class FmeaAiController {
                                           @RequestParam(defaultValue = "PFMEA") String type,
                                           @Valid @RequestBody FmeaAiConfirmRequest request) {
         return R.ok(fmeaAiService.confirm(projectId, type, request));
+    }
+
+    /**
+     * 画布轻量菜单：一次调用完成“生成 + 事务写入”。
+     *
+     * <p>AI 调用在写入事务之外；写入失败不会留下半成品，AI 失败也不会写库。</p>
+     */
+    @PostMapping("/inline")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiInlineResult> inline(@RequestParam Long projectId,
+                                        @RequestParam(defaultValue = "PFMEA") String type,
+                                        @Valid @RequestBody FmeaAiInlineRequest request) {
+        return R.ok(fmeaAiService.inline(projectId, type, request));
     }
 }
