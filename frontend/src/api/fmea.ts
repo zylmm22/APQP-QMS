@@ -1,13 +1,6 @@
 import { post } from './http'
 
 export type FmeaAiType = 'DFMEA' | 'PFMEA'
-export type FmeaAiMode =
-  | 'FULL'
-  | 'CAUSES'
-  | 'FUNCTIONS'
-  | 'CHARACTERISTICS'
-  | 'FAILURES'
-export type FmeaAiEffectLevel = 'LINE' | 'PLANT' | 'USER'
 
 export interface FmeaAiCharacteristic {
   code: string | null
@@ -18,54 +11,10 @@ export interface FmeaAiCharacteristic {
   specialSymbol: string | null
 }
 
-export interface FmeaAiCandidate {
-  structureId: string
-  workElementName: string | null
-  workElementCategory: 'MAN' | 'MACHINE' | 'MATERIAL' | 'METHOD' | 'ENVIRONMENT' | null
-  processStepFunction: string | null
-  functionDesc: string
-  functionCategory: string | null
-  requirement: string | null
-  characteristics: FmeaAiCharacteristic[]
-  effectLevel: FmeaAiEffectLevel
-  impactScope: string | null
-  effectDescription: string
-  severity: number | null
-  failureMode: string
-  causeType: string | null
-  causeCategory: string | null
-  causeDescription: string
-  preventionControls: string
-  occurrence: number | null
-  detectionControls: string
-  detection: number | null
-  actionPriority: string | null
-  suggestedOptimization: string
-  actionType: string
-  rationale: string
-}
-
-export interface FmeaAiDraft {
-  mode: FmeaAiMode
-  projectId: string
-  type: FmeaAiType
-  structureId: string
-  structureName: string
-  candidates: FmeaAiCandidate[]
-  warnings: string[]
-  model: string
-}
-
-export interface FmeaAiConfirmResult {
-  rowsCreated: number
-  rowsSkipped?: number
+export interface FmeaAiProfileResult {
+  functionApplied: boolean
   characteristicsCreated: number
   characteristicsSkipped: number
-  actionsCreated: number
-  workElementsCreated: number
-  functionApplied: boolean
-  functionCollapsed?: boolean
-  rowIds: string[]
   source: 'AI_ASSISTED'
 }
 
@@ -113,15 +62,84 @@ export interface FmeaAiCharacteristicDraft {
   model: string
 }
 
+/** 单类型推导：一轮只识别一种分析节点，固定返回 4 条候选。 */
+export type FmeaAiNodeKind =
+  | 'failureMode'
+  | 'failureEffect'
+  | 'failureCause'
+  | 'preventionControl'
+  | 'detectionControl'
+
+export interface FmeaAiNodeCandidate {
+  description: string
+  impactScope: string | null
+  severity: number | null
+  occurrence: number | null
+  detection: number | null
+  causeCategory: string | null
+  rationale: string
+}
+
+export interface FmeaAiNodeDraft {
+  mode: FmeaAiNodeKind
+  projectId: string
+  type: FmeaAiType
+  structureId: string
+  structureName: string
+  parentLabel: string
+  candidates: FmeaAiNodeCandidate[]
+  warnings: string[]
+  model: string
+}
+
+export interface FmeaAiNodeRow extends FmeaAiNodeCandidate {
+  key: string
+  selected: boolean
+}
+
+export interface FmeaAiNodeApplyResult {
+  created: number
+  skipped: number
+  source: 'AI_ASSISTED'
+}
+
+/** 结构层推导：DFMEA 下级 / PFMEA 工序、要素。 */
+export type FmeaAiStructureKind = 'structureChild' | 'processStep' | 'workElement'
+
+export interface FmeaAiStructureCandidate {
+  name: string
+  category: string | null
+  rationale: string
+}
+
+export interface FmeaAiStructureDraft {
+  mode: FmeaAiStructureKind
+  projectId: string
+  type: FmeaAiType
+  structureId: string
+  structureName: string
+  childNodeType: string
+  candidates: FmeaAiStructureCandidate[]
+  warnings: string[]
+  model: string
+}
+
+export interface FmeaAiStructureRow extends FmeaAiStructureCandidate {
+  key: string
+  selected: boolean
+}
+
+export interface FmeaAiStructureApplyResult {
+  created: number
+  skipped: number
+  nodeType: string
+  source: 'AI_ASSISTED'
+}
+
 export interface FmeaAiFunctionRef {
   functionDesc: string
   functionCategory: string | null
   requirement: string | null
-}
-
-export interface FmeaAiSelectedCharacteristic {
-  functionDesc: string
-  characteristic: FmeaAiCharacteristic
 }
 
 export interface FmeaAiProfileRequest {
@@ -151,31 +169,9 @@ export interface FmeaAiCharacteristicRow extends FmeaAiCharacteristicCandidate {
   selected: boolean
 }
 
-export interface FmeaAiFailureRow extends FmeaAiCandidate {
-  key: string
-  selected: boolean
-  apVersion: number
-}
-
 export const fmeaAiApi = {
-  analyze: (projectId: string, type: FmeaAiType, structureId: string) =>
-    post<FmeaAiDraft>('/ai/fmea/analyze', undefined, {
-      params: { projectId, type, structureId },
-      timeout: 240_000,
-    }),
-  inferCauses: (projectId: string, type: FmeaAiType,
-                body: { structureId: string; failureMode: string; severity: number | null }) =>
-    post<FmeaAiDraft>('/ai/fmea/causes', body, {
-      params: { projectId, type },
-      timeout: 240_000,
-    }),
   resolveAp: (severity: number, occurrence: number, detection: number) =>
     post<string>('/ai/fmea/ap', { severity, occurrence, detection }),
-  confirm: (projectId: string, type: FmeaAiType, candidates: FmeaAiCandidate[]) =>
-    post<FmeaAiConfirmResult>('/ai/fmea/confirm', { candidates }, {
-      params: { projectId, type },
-      timeout: 60_000,
-    }),
 
   inferFunctions: (projectId: string, type: FmeaAiType, structureId: string) =>
     post<FmeaAiFunctionDraft>('/ai/fmea/layers/functions', undefined, {
@@ -190,16 +186,42 @@ export const fmeaAiApi = {
       timeout: 240_000,
     }),
 
-  inferFailures: (projectId: string, type: FmeaAiType, structureId: string,
-                  functions: FmeaAiFunctionRef[],
-                  characteristics: FmeaAiSelectedCharacteristic[]) =>
-    post<FmeaAiDraft>('/ai/fmea/layers/failures', { functions, characteristics }, {
-      params: { projectId, type, structureId },
+  inferStructures: (projectId: string, type: FmeaAiType,
+                    body: { structureId: string; kind: FmeaAiStructureKind }) =>
+    post<FmeaAiStructureDraft>('/ai/fmea/structures', body, {
+      params: { projectId, type },
       timeout: 240_000,
     }),
 
+  applyStructures: (projectId: string, type: FmeaAiType,
+                    body: { parentId: string;
+                      items: Array<{ name: string; category: string | null }> }) =>
+    post<FmeaAiStructureApplyResult>('/ai/fmea/structures/apply', body, {
+      params: { projectId, type },
+      timeout: 60_000,
+    }),
+
+  inferNodes: (projectId: string, type: FmeaAiType,
+               body: { structureId: string; sourceRowId: string | null;
+                 kind: FmeaAiNodeKind; failureMode: string | null }) =>
+    post<FmeaAiNodeDraft>('/ai/fmea/nodes', body, {
+      params: { projectId, type },
+      timeout: 240_000,
+    }),
+
+  applyNodes: (projectId: string, type: FmeaAiType,
+               body: { structureId: string; sourceRowId: string | null;
+                 kind: FmeaAiNodeKind;
+                 items: Array<{ description: string; impactScope: string | null;
+                   severity: number | null; occurrence: number | null;
+                   detection: number | null; causeCategory: string | null }> }) =>
+    post<FmeaAiNodeApplyResult>('/ai/fmea/nodes/apply', body, {
+      params: { projectId, type },
+      timeout: 60_000,
+    }),
+
   applyProfile: (projectId: string, type: FmeaAiType, payload: FmeaAiProfileRequest) =>
-    post<FmeaAiConfirmResult>('/ai/fmea/layers/profile', payload, {
+    post<FmeaAiProfileResult>('/ai/fmea/layers/profile', payload, {
       params: { projectId, type },
       timeout: 60_000,
     }),

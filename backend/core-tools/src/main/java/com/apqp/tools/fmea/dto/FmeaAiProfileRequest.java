@@ -13,6 +13,6 @@ public record FmeaAiProfileRequest(
         String functionCategory,
         String requirement,
         @Size(max = 32, message = "一次最多保存 32 条特性")
-        @Valid List<FmeaAiDraft.Characteristic> characteristics
+        @Valid List<FmeaAiCharacteristic> characteristics
 ) {
 }
