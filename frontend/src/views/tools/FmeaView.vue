@@ -736,6 +736,10 @@ interface CanvasNodeEvent {
   structureId: string
   rowId?: string
   label: string
+  nodeType?: string
+  failureRole?: string
+  referenceLinkId?: string
+  reference?: boolean
 }
 
 interface CanvasAddEvent {
@@ -1195,6 +1199,113 @@ async function removeReference(linkId: string) {
   await fmeaApi.deleteReference(linkId)
   ElMessage.success('已解除引用')
   await load(true)
+}
+
+function deleteErrorText(error: unknown): string {
+  const typed = error as { response?: { data?: { message?: string } }; message?: string }
+  return typed?.response?.data?.message || typed?.message || String(error)
+}
+
+function canvasDeleteOrder(node: CanvasNodeEvent): number {
+  if (node.reference) return 0
+  if (node.rowId) return 1
+  if (node.kind === 'function' || node.kind === 'characteristic') return 2
+  if (node.kind === 'structure') {
+    let depth = 0
+    let current = nodeById.value.get(node.structureId)
+    while (current?.parentId) {
+      depth += 1
+      current = nodeById.value.get(current.parentId)
+    }
+    return 20 - depth
+  }
+  return 10
+}
+
+/**
+ * 框选 / 多选后的批量删除。
+ *
+ * 先删引用、再删分析行、最后按从深到浅删结构；
+ * 单条失败不静默吞掉，全部结束后统一列出未删除原因。
+ */
+async function deleteSelection(nodes: CanvasNodeEvent[]) {
+  if (readonly.value) {
+    ElMessage.warning('当前 FMEA 只读或已发布，不能删除')
+    return
+  }
+  const unique = [...new Map(nodes.map((node) => [node.id, node])).values()]
+    .sort((left, right) => canvasDeleteOrder(left) - canvasDeleteOrder(right))
+  if (!unique.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${unique.length} 个节点？\n`
+      + '若节点存在子级、分析行或失效网引用约束，会保留并提示原因，不会静默删除。',
+      '批量删除',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  const failures: string[] = []
+  const deletedRows = new Set<string>()
+  const deletedLinks = new Set<string>()
+  let deleted = 0
+  for (const node of unique) {
+    try {
+      if (node.reference && node.referenceLinkId) {
+        if (deletedLinks.has(node.referenceLinkId)) continue
+        deletedLinks.add(node.referenceLinkId)
+        await fmeaApi.deleteReference(node.referenceLinkId)
+        deleted++
+      } else if (node.rowId) {
+        if (deletedRows.has(node.rowId)) continue
+        deletedRows.add(node.rowId)
+        await fmeaApi.deleteRow(node.rowId)
+        deleted++
+      } else if (node.kind === 'structure') {
+        await fmeaApi.deleteStructure(node.structureId)
+        deleted++
+      } else if (node.kind === 'function') {
+        const structure = nodeById.value.get(node.structureId)
+        if (!structure) throw new Error('结构节点已不存在')
+        await fmeaApi.updateStructure(structure.id, {
+          parentId: structure.parentId,
+          nodeType: structure.nodeType,
+          name: structure.name,
+          functionDesc: null,
+          functionCategory: null,
+          requirement: structure.requirement,
+          workElementCategory: structure.workElementCategory,
+          posX: structure.posX,
+          posY: structure.posY,
+        })
+        deleted++
+      } else if (node.kind === 'characteristic') {
+        const structure = nodeById.value.get(node.structureId)
+        const item = structure?.characteristics?.find(
+          (entry) => `characteristic:${entry.id}` === node.id)
+        if (!item) throw new Error('特性 / 要求没有独立记录，请直接编辑结构')
+        await fmeaApi.deleteCharacteristic(item.id)
+        deleted++
+      } else {
+        throw new Error('该节点类型不支持批量删除')
+      }
+    } catch (error) {
+      failures.push(`${node.label}：${deleteErrorText(error)}`)
+    }
+  }
+  await load(true)
+  if (failures.length) {
+    await ElMessageBox.alert(
+      `已删除 ${deleted} 项，以下 ${failures.length} 项未删除：\n${failures.slice(0, 8).join('\n')}`
+        + (failures.length > 8 ? `\n…另有 ${failures.length - 8} 项` : ''),
+      '部分节点未删除',
+      { type: 'warning', confirmButtonText: '知道了' },
+    )
+  } else {
+    ElMessage.success(`已删除 ${deleted} 个节点`)
+  }
 }
 
 async function deleteCanvasNode(node: CanvasNodeEvent) {
@@ -1902,6 +2013,7 @@ function exportCharacteristics() {
           </div>
           <FmeaAnalysisCanvas ref="analysisCanvasRef"
                               :structures="structures" :rows="rows" :references="references"
+                              :fmea-id="canvas?.header.id ?? null"
                               :selected-id="selectedStructureId"
                               :root-label="analysisObjectName"
                               :readonly="readonly" :show-failures="showNodeFailures"
@@ -1914,6 +2026,7 @@ function exportCharacteristics() {
                               @link-effect="openEffectReference"
                               @focus-reference="focusReferenceSource"
                               @delete-reference="removeReference"
+                              @delete-selection="deleteSelection"
                               @delete-canvas-node="deleteCanvasNode"
                               @delete-node="deleteStructureById"
                               @delete-row="deleteRowById"
