@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<{
   structures: FmeaStructure[]
   rows: FmeaRow[]
   references?: FmeaReference[]
+  fmeaId?: string | null
   selectedId: string | null
   rootLabel?: string | null
   readonly?: boolean
@@ -32,6 +33,7 @@ const props = withDefaults(defineProps<{
   aiHighlight?: FmeaAiHighlight | null
 }>(), {
   references: () => [],
+  fmeaId: null,
   readonly: false,
   rootLabel: null,
   showFailures: true,
@@ -68,6 +70,7 @@ const emit = defineEmits<{
   'link-effect': [payload: { structureId: string; sourceRowId: string; label: string }]
   'focus-reference': [payload: { structureId: string; rowId?: string; targetKind?: string }]
   'delete-reference': [linkId: string]
+  'delete-selection': [nodes: CanvasNodeEvent[]]
 }>()
 
 type NodeKind = FmeaRadialNodeKind
@@ -119,6 +122,7 @@ interface PositionedNode extends CanvasNode {
 
 interface CanvasEdge {
   id: string
+  sourceId?: string
   path: string
   color: string
   targetKind: NodeKind
@@ -153,6 +157,13 @@ interface CanvasAddEvent {
   parentRole?: FailureRole
 }
 
+interface NodeDragState {
+  startX: number
+  startY: number
+  base: Map<string, { x: number; y: number }>
+  moved: boolean
+}
+
 const canvasHost = ref<HTMLDivElement>()
 const svgRef = ref<SVGSVGElement>()
 const collapsedIds = ref(new Set<string>())
@@ -162,11 +173,69 @@ const panning = ref(false)
 const contextMenu = ref<ContextMenuState | null>(null)
 const activeNodeId = ref<string | null>(null)
 const focusedNodeId = ref<string | null>(null)
+const selectedIds = ref(new Set<string>())
+const spacePressed = ref(false)
+const customOffsets = ref<Record<string, { x: number; y: number }>>({})
+const marquee = reactive({
+  active: false,
+  additive: false,
+  startX: 0,
+  startY: 0,
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  moved: false,
+})
+let marqueeBase = new Set<string>()
+let nodeDrag: NodeDragState | null = null
+let suppressClick = false
 let resizeObserver: ResizeObserver | null = null
 let panStart = { x: 0, y: 0, tx: 0, ty: 0 }
 let panMoved = false
 let initialViewApplied = false
 let viewBeforeFocus: { scale: number; x: number; y: number } | null = null
+
+const offsetStorageKey = computed(() =>
+  props.fmeaId ? `apqp-fmea-canvas-offsets:${props.fmeaId}` : '')
+
+function loadOffsets() {
+  const key = offsetStorageKey.value
+  if (!key) {
+    customOffsets.value = {}
+    return
+  }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '{}')
+    const next: Record<string, { x: number; y: number }> = {}
+    Object.entries(parsed).forEach(([id, value]) => {
+      const point = value as { x?: unknown; y?: unknown }
+      if (typeof point?.x === 'number' && typeof point?.y === 'number') {
+        next[id] = { x: point.x, y: point.y }
+      }
+    })
+    customOffsets.value = next
+  } catch {
+    customOffsets.value = {}
+  }
+}
+
+function persistOffsets() {
+  const key = offsetStorageKey.value
+  if (!key) return
+  if (Object.keys(customOffsets.value).length) {
+    localStorage.setItem(key, JSON.stringify(customOffsets.value))
+  } else {
+    localStorage.removeItem(key)
+  }
+}
+
+function resetCustomOffsets() {
+  customOffsets.value = {}
+  persistOffsets()
+}
+
+watch(offsetStorageKey, loadOffsets, { immediate: true })
 
 const aiButtonRef = ref<HTMLButtonElement>()
 const aiMenuOpen = ref(false)
@@ -987,6 +1056,7 @@ function edgeToChild(
   const ty = firstLineCenterY(child, child.y)
   return {
     id: `${parent.id}->${child.id}`,
+    sourceId: parent.id,
     path: `M ${child.x} ${sy} V ${ty}`,
     color: edgeColor(child.kind),
     targetKind: child.kind,
@@ -1023,6 +1093,7 @@ function linkHorizontal(
   const ty = firstLineCenterY(right, right.y)
   bag.edges.push({
     id: `${idPrefix}:${left.id}->${right.id}`,
+    sourceId: left.id,
     path: `M ${sx} ${sy} H ${(sx + tx) / 2} V ${ty} H ${tx}`,
     color: edgeColor(right.kind),
     targetKind: right.kind,
@@ -1200,6 +1271,7 @@ function placeAnalysisTree(
     const childNode = placeAnalysisTree(child, trunkX + 22, cursor, bag)
     bag.edges.push({
       id: `${node.id}->${child.id}`,
+      sourceId: node.id,
       path: `M ${trunkX} ${y + node.height} V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
       color: edgeColor(child.kind),
       targetKind: child.kind,
@@ -1228,6 +1300,7 @@ function placeStructureBand(
       const childNode = placeAnalysisTree(child, trunkX + 22, cursor, bag)
       bag.edges.push({
         id: `${node.id}->${child.id}`,
+        sourceId: node.id,
         path: `M ${trunkX} ${y + node.height} V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
         color: edgeColor(child.kind),
         targetKind: child.kind,
@@ -1249,6 +1322,7 @@ function placeStructureBand(
       const childNode = placeStructureBand(child, childX, cursor, depth + 1, bag, colX)
       bag.edges.push({
         id: `${node.id}=>${child.id}`,
+        sourceId: node.id,
         path: `M ${x + node.width} ${firstLineCenterY(node, y)} H ${busX}`
           + ` V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
         color: edgeColor('structure'),
@@ -1323,6 +1397,7 @@ const layout = computed<LayoutBag>(() => {
     const upEndY = firstLineCenterY(root, root.y)
     bag.edges.push({
       id: `${root.id}<-${upstreamPositioned.id}`,
+      sourceId: upstreamPositioned.id,
       path: `M ${upStartX} ${upStartY} H ${(upStartX + root.x) / 2} V ${upEndY} H ${root.x}`,
       color: token('--color-node-structure-edge'),
       targetKind: 'structure',
@@ -1342,6 +1417,7 @@ const layout = computed<LayoutBag>(() => {
     const result = placeIndentedTree(fn, rootX + 50, ownCursor, 22, bag)
     bag.edges.push({
       id: `${root.id}=>${result.positioned.id}`,
+      sourceId: root.id,
       path: `M ${rootX + 20} ${rootY + focus.height} H ${result.positioned.x}`
         + ` V ${firstLineCenterY(result.positioned, result.positioned.y)}`,
       color: edgeColor(result.positioned.kind),
@@ -1358,6 +1434,7 @@ const layout = computed<LayoutBag>(() => {
     const positionedChild = addPositioned(bag, child, rightTrunkX, childY, 'right')
     bag.edges.push({
       id: `${root.id}=>${positionedChild.id}`,
+      sourceId: root.id,
       path: `M ${root.x + root.width} ${firstLineCenterY(root, root.y)}`
         + ` H ${positionedChild.x} V ${firstLineCenterY(positionedChild, positionedChild.y)}`,
       color: edgeColor('structure'),
@@ -1390,8 +1467,40 @@ const layout = computed<LayoutBag>(() => {
   return bag
 })
 
-const positionedNodes = computed(() => layout.value.nodes)
-const edges = computed(() => layout.value.edges)
+const positionedNodes = computed(() => layout.value.nodes.map((node) => {
+  const offset = customOffsets.value[node.id]
+  if (!offset) return node
+  return {
+    ...node,
+    x: node.x + offset.x,
+    y: node.y + offset.y,
+    centerX: node.centerX + offset.x,
+    centerY: node.centerY + offset.y,
+  }
+}))
+
+function rerouteEdge(edge: CanvasEdge, nodeById: Map<string, PositionedNode>): CanvasEdge {
+  const source = edge.sourceId ? nodeById.get(edge.sourceId) : undefined
+  const target = nodeById.get(edge.targetId)
+  if (!source || !target) return edge
+  if (edge.targetKind === 'structure') {
+    const sx = source.x + source.width
+    const sy = firstLineCenterY(source, source.y)
+    const tx = target.x
+    const ty = firstLineCenterY(target, target.y)
+    return { ...edge, path: `M ${sx} ${sy} H ${(sx + tx) / 2} V ${ty} H ${tx}` }
+  }
+  const sx = source.x + 18
+  const sy = source.y + source.height
+  const tx = target.x
+  const ty = firstLineCenterY(target, target.y)
+  return { ...edge, path: `M ${sx} ${sy} V ${ty} H ${tx}` }
+}
+
+const edges = computed(() => {
+  const nodeById = new Map(positionedNodes.value.map((node) => [node.id, node]))
+  return layout.value.edges.map((edge) => rerouteEdge(edge, nodeById))
+})
 const visibleNodeById = computed(() => new Map(positionedNodes.value.map((node) => [node.id, node])))
 
 const canvasBounds = computed(() => {
@@ -1555,15 +1664,36 @@ function onWheel(event: WheelEvent) {
   zoomAt(view.scale * factor, event.clientX, event.clientY)
 }
 
-function startPan(event: PointerEvent) {
-  if (event.button !== 0) return
+function isCtrl(event: MouseEvent | PointerEvent | KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey
+}
+
+function clearSelection(emitSelect = true) {
+  selectedIds.value = new Set()
+  activeNodeId.value = null
+  if (emitSelect) emit('select', null)
+}
+
+function toggleSelected(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+  activeNodeId.value = next.size ? id : null
+}
+
+function beginPan(event: PointerEvent) {
+  if (panning.value) return
   closeContextMenu()
   closeAiMenu()
   cancelReveal()
   panning.value = true
   panMoved = false
   panStart = { x: event.clientX, y: event.clientY, tx: view.x, ty: view.y }
-  ;(event.currentTarget as SVGSVGElement).setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointermove', movePan)
+  window.addEventListener('pointerup', endPan)
+  window.addEventListener('pointercancel', endPan)
+  event.preventDefault()
 }
 
 function movePan(event: PointerEvent) {
@@ -1578,16 +1708,174 @@ function movePan(event: PointerEvent) {
 
 function endPan() {
   panning.value = false
-  if (!panMoved) {
-    activeNodeId.value = null
-    emit('select', null)
-  }
   panMoved = false
+  window.removeEventListener('pointermove', movePan)
+  window.removeEventListener('pointerup', endPan)
+  window.removeEventListener('pointercancel', endPan)
+}
+
+function onCanvasPointerDown(event: PointerEvent) {
+  if (event.button === 1 || event.button === 2
+      || (event.button === 0 && spacePressed.value)) {
+    beginPan(event)
+    return
+  }
+  if (event.button !== 0) return
+  suppressClick = false
+  closeContextMenu()
+  closeAiMenu()
+  cancelReveal()
+  startMarquee(event)
+}
+
+function startMarquee(event: PointerEvent) {
+  const rect = canvasHost.value?.getBoundingClientRect()
+  if (!rect) return
+  marquee.active = true
+  marquee.additive = isCtrl(event)
+  marquee.startX = event.clientX - rect.left
+  marquee.startY = event.clientY - rect.top
+  marquee.x = marquee.startX
+  marquee.y = marquee.startY
+  marquee.width = 0
+  marquee.height = 0
+  marquee.moved = false
+  marqueeBase = marquee.additive ? new Set(selectedIds.value) : new Set()
+  if (!marquee.additive) clearSelection(false)
+  window.addEventListener('pointermove', moveMarquee)
+  window.addEventListener('pointerup', endMarquee)
+  window.addEventListener('pointercancel', endMarquee)
+  event.preventDefault()
+}
+
+function moveMarquee(event: PointerEvent) {
+  if (!marquee.active) return
+  const rect = canvasHost.value?.getBoundingClientRect()
+  if (!rect) return
+  const currentX = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
+  const currentY = Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+  if (!marquee.moved && Math.hypot(currentX - marquee.startX, currentY - marquee.startY) < 3) return
+  marquee.moved = true
+  marquee.x = Math.min(marquee.startX, currentX)
+  marquee.y = Math.min(marquee.startY, currentY)
+  marquee.width = Math.abs(currentX - marquee.startX)
+  marquee.height = Math.abs(currentY - marquee.startY)
+  const left = (marquee.x - view.x) / view.scale
+  const top = (marquee.y - view.y) / view.scale
+  const right = (marquee.x + marquee.width - view.x) / view.scale
+  const bottom = (marquee.y + marquee.height - view.y) / view.scale
+  const hits = new Set(marqueeBase)
+  positionedNodes.value.forEach((node) => {
+    if (node.x < right && node.x + node.width > left
+        && node.y < bottom && node.y + node.height > top) {
+      hits.add(node.id)
+    }
+  })
+  selectedIds.value = hits
+}
+
+function endMarquee() {
+  if (marquee.active && !marquee.moved && !marquee.additive) {
+    clearSelection(true)
+  }
+  marquee.active = false
+  marquee.moved = false
+  window.removeEventListener('pointermove', moveMarquee)
+  window.removeEventListener('pointerup', endMarquee)
+  window.removeEventListener('pointercancel', endMarquee)
+}
+
+function descendantIds(node: PositionedNode): Set<string> {
+  const ids = new Set<string>()
+  const walk = (current: PositionedNode) => {
+    ids.add(current.id)
+    current.children.forEach((child) => {
+      const positioned = visibleNodeById.value.get(child.id)
+      if (positioned) walk(positioned)
+    })
+  }
+  walk(node)
+  return ids
+}
+
+function startNodeDrag(event: PointerEvent, node: PositionedNode) {
+  if (event.button === 1) {
+    beginPan(event)
+    return
+  }
+  if (event.button !== 0) return
+  suppressClick = false
+  if (spacePressed.value) {
+    beginPan(event)
+    return
+  }
+  closeContextMenu()
+  closeAiMenu()
+  cancelReveal()
+  if (isCtrl(event)) {
+    toggleSelected(node.id)
+    emit('select', node.structureId || null)
+    suppressClick = true
+    event.preventDefault()
+    return
+  }
+  if (!selectedIds.value.has(node.id)) {
+    selectedIds.value = new Set([node.id])
+  }
+  activeNodeId.value = node.id
+  emit('select', node.structureId || null)
+  const ids = new Set<string>()
+  selectedIds.value.forEach((id) => {
+    const current = visibleNodeById.value.get(id)
+    if (current) descendantIds(current).forEach((value) => ids.add(value))
+  })
+  const base = new Map<string, { x: number; y: number }>()
+  ids.forEach((id) => {
+    const offset = customOffsets.value[id] ?? { x: 0, y: 0 }
+    base.set(id, { x: offset.x, y: offset.y })
+  })
+  nodeDrag = { startX: event.clientX, startY: event.clientY, base, moved: false }
+  window.addEventListener('pointermove', moveNodeDrag)
+  window.addEventListener('pointerup', endNodeDrag)
+  window.addEventListener('pointercancel', endNodeDrag)
+  event.preventDefault()
+}
+
+function moveNodeDrag(event: PointerEvent) {
+  if (!nodeDrag) return
+  const dx = (event.clientX - nodeDrag.startX) / view.scale
+  const dy = (event.clientY - nodeDrag.startY) / view.scale
+  if (!nodeDrag.moved && Math.hypot(dx, dy) * view.scale < 3) return
+  nodeDrag.moved = true
+  const next = { ...customOffsets.value }
+  nodeDrag.base.forEach((base, id) => {
+    next[id] = { x: base.x + dx, y: base.y + dy }
+  })
+  customOffsets.value = next
+}
+
+function endNodeDrag() {
+  if (nodeDrag?.moved) {
+    persistOffsets()
+    suppressClick = true
+  }
+  nodeDrag = null
+  window.removeEventListener('pointermove', moveNodeDrag)
+  window.removeEventListener('pointerup', endNodeDrag)
+  window.removeEventListener('pointercancel', endNodeDrag)
+}
+
+function resetCanvas() {
+  resetCustomOffsets()
+  fit()
 }
 
 function openContextMenu(event: MouseEvent, node: PositionedNode) {
   const rect = canvasHost.value?.getBoundingClientRect()
   if (!rect) return
+  if (!selectedIds.value.has(node.id)) {
+    selectedIds.value = new Set([node.id])
+  }
   activeNodeId.value = node.id
   emit('select', node.structureId || null)
   const horizontalMargin = 220
@@ -2014,11 +2302,26 @@ const focusBreadcrumb = computed(() => {
   return ['全部总览', ...chain]
 })
 
+function onContextKeyup(event: KeyboardEvent) {
+  if (event.code === 'Space') spacePressed.value = false
+}
+
 function onContextKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   if (target && (target.isContentEditable
     || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-    || target.closest('[contenteditable="true"]'))) return
+    || (typeof target.closest === 'function'
+      && target.closest('[contenteditable="true"]')))) return
+  if (event.code === 'Space') {
+    spacePressed.value = true
+    event.preventDefault()
+    return
+  }
+  if (event.key === 'Escape') {
+    marquee.active = false
+    selectedIds.value = new Set()
+    activeNodeId.value = null
+  }
   if (event.key === 'Escape' && aiMenuOpen.value) {
     event.preventDefault()
     closeAiMenu()
@@ -2040,6 +2343,18 @@ function onContextKeydown(event: KeyboardEvent) {
     }
     if (hadContextMenu) {
       event.preventDefault()
+      return
+    }
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    const nodes = [...selectedIds.value]
+      .map((id) => visibleNodeById.value.get(id))
+      .filter((item): item is PositionedNode => Boolean(item))
+    if (nodes.length) {
+      event.preventDefault()
+      closeContextMenu()
+      // Delete/Backspace 统一走批量删除：单节点也能拿到统一的确认与约束提示。
+      emit('delete-selection', nodes.map(canvasNodeEvent))
       return
     }
   }
@@ -2079,9 +2394,21 @@ function onContextKeydown(event: KeyboardEvent) {
   executeNodeAction(action, node)
 }
 
-function onNodeClick(node: PositionedNode) {
+function onNodeClick(event: MouseEvent | KeyboardEvent, node: PositionedNode) {
+  if (suppressClick) {
+    suppressClick = false
+    return
+  }
   closeAiMenu()
+  if (isCtrl(event)) {
+    toggleSelected(node.id)
+    emit('select', node.structureId || null)
+    return
+  }
   activeNodeId.value = node.id
+  if (!selectedIds.value.has(node.id)) {
+    selectedIds.value = new Set([node.id])
+  }
   emit('select', node.structureId || null)
 }
 
@@ -2113,6 +2440,7 @@ function nodeClass(node: PositionedNode) {
     'is-reference': Boolean(node.reference),
     'is-manual': Boolean(node.manual),
     'is-element-failure': node.failureRole === 'elementFailure',
+    'is-multi-selected': selectedIds.value.has(node.id),
     'level-1': node.structureLevel === 1,
     'level-2': node.structureLevel === 2,
     'level-3': node.structureLevel === 3,
@@ -2276,6 +2604,7 @@ onMounted(() => {
     resizeObserver.observe(canvasHost.value)
   }
   window.addEventListener('keydown', onContextKeydown)
+  window.addEventListener('keyup', onContextKeyup)
   nextTick(initializeView)
 })
 
@@ -2303,6 +2632,10 @@ watch(() => props.selectedId, (id) => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onContextKeydown)
+  window.removeEventListener('keyup', onContextKeyup)
+  endPan()
+  endMarquee()
+  endNodeDrag()
   clearAiHover()
   closeAiMenu()
   cancelReveal()
@@ -2332,10 +2665,8 @@ defineExpose({
       role="tree"
       aria-label="FMEA 结构、功能与失效分析树"
       @wheel.prevent="onWheel"
-      @pointerdown="startPan"
-      @pointermove="movePan"
-      @pointerup="endPan"
-      @pointercancel="endPan"
+      @pointerdown="onCanvasPointerDown"
+      @contextmenu.prevent
     >
       <g class="tree-content" :transform="canvasTransform">
         <g class="edges">
@@ -2350,11 +2681,11 @@ defineExpose({
           :transform="`translate(${node.x} ${node.y})`"
           role="treeitem"
           tabindex="0"
-          @pointerdown.stop
-          @click.stop="onNodeClick(node)"
+          @pointerdown.stop="startNodeDrag($event, node)"
+          @click.stop="onNodeClick($event, node)"
           @dblclick.stop="onNodeDoubleClick(node)"
           @contextmenu.prevent.stop="openContextMenu($event, node)"
-          @keydown.enter="onNodeClick(node)"
+          @keydown.enter="onNodeClick($event, node)"
         >
           <rect
             v-if="isAiNew(node)"
@@ -2463,6 +2794,8 @@ defineExpose({
           <title>{{ node.label }}{{ node.detail ? ` · ${node.detail}` : '' }}</title>
         </g>
       </g>
+      <rect v-if="marquee.active && marquee.moved" class="marquee-box"
+            :x="marquee.x" :y="marquee.y" :width="marquee.width" :height="marquee.height" />
     </svg>
 
     <FmeaRadialMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y"
@@ -2509,7 +2842,7 @@ defineExpose({
       <button type="button" title="缩小" @click="zoomOut">−</button>
       <button type="button" title="放大" @click="zoomIn">＋</button>
       <button type="button" title="适应画布" @click="fit">◎</button>
-      <button type="button" title="复位视图（100%）" @click="resetView">↺</button>
+      <button type="button" title="复位排版与视图" @click="resetCanvas">↺</button>
       <button type="button" title="导出图片" @click="exportImage">图</button>
       <button type="button" title="展开全部" @click="expandAll">全</button>
       <button type="button" title="收起全部" @click="collapseAll">收</button>
@@ -2562,8 +2895,29 @@ defineExpose({
 }
 
 .tree-node {
-  cursor: pointer;
+  cursor: grab;
   outline: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &.is-multi-selected {
+    filter: drop-shadow(0 0 3px var(--color-action-primary));
+  }
+
+  &.is-multi-selected .structure-shape {
+    stroke: var(--color-action-primary);
+    stroke-width: 2.6;
+  }
+}
+
+.marquee-box {
+  fill: rgba(64, 158, 255, 0.14);
+  stroke: var(--color-action-primary);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
 }
 
 .ai-new-halo {
