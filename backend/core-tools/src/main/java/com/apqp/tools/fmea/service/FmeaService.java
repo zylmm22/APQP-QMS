@@ -101,6 +101,7 @@ public class FmeaService {
     private final FmeaCompletenessService completenessService;
     private final FmeaRootNameService rootNameService;
     private final FmeaReferenceService referenceService;
+    private final FmeaRelationService relationService;
 
     /** 读取时需要补齐历史行的 AP，因此按写权限决定是否回写落库。 */
     @Transactional
@@ -168,7 +169,8 @@ public class FmeaService {
                         java.util.stream.Collectors.mapping(CharacteristicView::of,
                                 java.util.stream.Collectors.toList())));
         return new FmeaCanvas(header, buildTree(structures, characteristics), rowViews,
-                referenceService.resolveCanvas(header, structures, rows), summary);
+                referenceService.resolveCanvas(header, structures, rows),
+                relationService.resolveCanvas(header.getId()), summary);
     }
 
     /* ------------------------------------------- 第 1 步 / 第 7 步 */
@@ -268,6 +270,7 @@ public class FmeaService {
         if (referenceService.hasLinksForStructure(id)) {
             throw new BizException("该节点被失效原因/后果引用，请先解除引用");
         }
+        relationService.deleteForStructures(Set.of(id));
         structureMapper.deleteById(id);
     }
 
@@ -652,10 +655,13 @@ public class FmeaService {
         List<FmeaRow> rows = rowMapper.selectList(
                 Wrappers.<FmeaRow>lambdaQuery().in(FmeaRow::getStructureId, ids));
         if (!rows.isEmpty()) {
+            List<Long> rowIds = rows.stream().map(FmeaRow::getId).toList();
+            relationService.deleteForRows(rowIds);
             actionMapper.delete(Wrappers.<FmeaAction>lambdaQuery()
-                    .in(FmeaAction::getRowId, rows.stream().map(FmeaRow::getId).toList()));
+                    .in(FmeaAction::getRowId, rowIds));
             rowMapper.delete(Wrappers.<FmeaRow>lambdaQuery().in(FmeaRow::getStructureId, ids));
         }
+        relationService.deleteForStructures(ids);
         referenceService.deleteLinksForStructures(ids);
         characteristicMapper.delete(Wrappers.<FmeaCharacteristic>lambdaQuery()
                 .in(FmeaCharacteristic::getStructureId, ids));
@@ -1725,6 +1731,7 @@ public class FmeaService {
     public void deleteRow(Long id) {
         FmeaRow existing = requireRow(id);
         FmeaHeader header = headerMapper.selectById(existing.getFmeaId());
+        relationService.deleteForRows(List.of(id));
         referenceService.reanchorBeforeRowDelete(id, existing.getFmeaId());
         rowMapper.deleteById(id);
         markDownstreamStale(header, "分析行被删除");

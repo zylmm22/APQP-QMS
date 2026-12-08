@@ -26,6 +26,7 @@ import com.apqp.tools.fmea.service.ApMatrixService;
 import com.apqp.tools.fmea.service.FmeaAiService;
 import com.apqp.tools.fmea.service.FmeaCompletenessService;
 import com.apqp.tools.fmea.service.FmeaReferenceService;
+import com.apqp.tools.fmea.service.FmeaRelationService;
 import com.apqp.tools.fmea.service.FmeaRootNameService;
 import com.apqp.tools.fmea.service.FmeaService;
 import com.apqp.tools.pfd.mapper.BizProcessFlowMapper;
@@ -189,7 +190,7 @@ class FmeaAiInlineTests {
             mock(BizStepLinkMapper.class), mock(BizProductNodeMapper.class),
             mock(CpRowMapper.class), staleSource, lifecycle, mock(ProjectAccessService.class),
             mock(FmeaCompletenessService.class), mock(FmeaRootNameService.class),
-            mock(FmeaReferenceService.class));
+            mock(FmeaReferenceService.class), mock(FmeaRelationService.class));
 
     @Test
     void inlineEffectFillsEmptyRowThenClonesNextEffect() {

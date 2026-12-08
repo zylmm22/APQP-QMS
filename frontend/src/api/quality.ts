@@ -213,11 +213,35 @@ export interface FmeaReferencePayload {
   }>
 }
 
+/** 关系树显式关联：FUNCTION 连结构功能，FAILURE 连 FM 与上级 FE / 下级失效。 */
+export type FmeaRelationKind = 'FUNCTION' | 'FAILURE'
+export type FmeaRelationDirection = 'UP' | 'DOWN'
+export type FmeaRelationEntity = 'STRUCTURE' | 'ROW'
+
+export interface FmeaRelationLink {
+  id: string
+  linkKind: FmeaRelationKind
+  sourceType: FmeaRelationEntity
+  sourceId: string
+  targetType: FmeaRelationEntity
+  targetId: string
+  /** 目标相对创建时聚焦对象的方位；换焦点后前端按 source/target 自动翻转 */
+  direction: FmeaRelationDirection
+}
+
+export interface FmeaRelationPayload {
+  linkKind: FmeaRelationKind
+  direction: FmeaRelationDirection
+  sourceId: string
+  targetId: string
+}
+
 export interface FmeaCanvas {
   header: FmeaHeader
   structures: FmeaStructure[]
   rows: FmeaRow[]
   references: FmeaReference[]
+  relations: FmeaRelationLink[]
   apSummary: Record<string, number>
 }
 
@@ -740,6 +764,11 @@ export const fmeaApi = {
   createReferences: (projectId: string, type: 'DFMEA' | 'PFMEA', body: FmeaReferencePayload) =>
     post<FmeaReference[]>(`/fmea/references?projectId=${projectId}&type=${type}`, body),
   deleteReference: (id: string) => del<void>(`/fmea/references/${id}`),
+  relations: (projectId: string, type: 'DFMEA' | 'PFMEA') =>
+    get<FmeaRelationLink[]>('/fmea/relations', { params: { projectId, type } }),
+  createRelation: (projectId: string, type: 'DFMEA' | 'PFMEA', body: FmeaRelationPayload) =>
+    post<FmeaRelationLink>(`/fmea/relations?projectId=${projectId}&type=${type}`, body),
+  deleteRelation: (id: string) => del<void>(`/fmea/relations/${id}`),
   createRow: (projectId: string, type: string, body: FmeaRowPayload) =>
     post<string>(`/fmea/rows?projectId=${projectId}&type=${type}`, body),
   updateRow: (id: string, body: FmeaRowPayload) => put<string>(`/fmea/rows/${id}`, body),

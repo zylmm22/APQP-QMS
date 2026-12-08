@@ -52,7 +52,7 @@ const emit = defineEmits<{
   'edit-row-optimize': [id: string]
   'delete-node': [id: string]
   'delete-row': [id: string]
-  'show-network': [kind: 'function' | 'failure']
+  'show-network': [payload: { kind: 'function' | 'failure'; structureId: string; rowId?: string }]
   'ai-generate': [payload: {
     layer: FmeaAiLayer
     node: {
@@ -939,6 +939,9 @@ const forest = computed(() =>
 function pruneCollapsed(node: CanvasNode): CanvasNode {
   const collapsed = collapsedIds.value.has(node.id)
   if (node.analysisChildren || node.structureChildren) {
+    // 折叠只裁剪渲染子树，不能改 hasChildren：它决定折叠按钮是否还在。
+    // 之前按裁剪后的 children.length 重算，折叠后按钮退化成叶子圆点，就再也展开不了。
+    const sourceChildren = (node.analysisChildren?.length ?? 0) + (node.structureChildren?.length ?? 0)
     const analysisChildren = collapsed ? [] : (node.analysisChildren ?? []).map(pruneCollapsed)
     const structureChildren = collapsed ? [] : (node.structureChildren ?? []).map(pruneCollapsed)
     const children = [...analysisChildren, ...structureChildren]
@@ -947,7 +950,7 @@ function pruneCollapsed(node: CanvasNode): CanvasNode {
       analysisChildren,
       structureChildren,
       children,
-      hasChildren: children.length > 0,
+      hasChildren: sourceChildren > 0,
     }
   }
   return {
@@ -2010,9 +2013,17 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
       parentRole: node.failureRole,
     })
   } else if (action === 'function-network') {
-    emit('show-network', 'function')
+    emit('show-network', {
+      kind: 'function',
+      structureId: node.structureId,
+      rowId: node.rowId,
+    })
   } else if (action === 'failure-network') {
-    emit('show-network', 'failure')
+    emit('show-network', {
+      kind: 'failure',
+      structureId: node.structureId,
+      rowId: node.rowId,
+    })
   } else if (action === 'ai-assist') {
     activeNodeId.value = node.id
     openAiMenu()

@@ -12,6 +12,7 @@ import {
   type FmeaCharacteristicLibraryItem,
   type FmeaCompletenessStep,
   type FmeaHeader,
+  type FmeaRelationLink,
   type FmeaRow,
   type FmeaRowPayload,
   type FmeaStructure,
@@ -24,7 +25,9 @@ import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import FmeaAnalysisCanvas from '@/components/FmeaAnalysisCanvas.vue'
 import FmeaAiDrawer from '@/components/FmeaAiDrawer.vue'
+import FmeaNetworkDialog from '@/components/FmeaNetworkDialog.vue'
 import FmeaReferenceDialog from '@/components/FmeaReferenceDialog.vue'
+import FmeaRelationTree from '@/components/FmeaRelationTree.vue'
 import ApBadge from '@/components/ApBadge.vue'
 import { choosePfdSyncMode } from '@/utils/pfdMapping'
 import { withReferenceRows } from '@/utils/fmeaReferences'
@@ -137,6 +140,9 @@ const relationShowFunctions = ref(true)
 const relationShowFailures = ref(true)
 const relationExpanded = ref(false)
 const showNodeFailures = ref(true)
+const networkVisible = ref(false)
+const networkMode = ref<'function' | 'failure'>('function')
+const networkFocusId = ref<string | null>(null)
 
 const WORKSPACE_MODES: { key: WorkspaceMode; label: string }[] = [
   { key: 'analysis', label: '分析树' },
@@ -180,6 +186,7 @@ const rows = computed(() => {
   return ids ? source.filter((row) => Boolean(row.structureId && ids.has(row.structureId))) : source
 })
 const references = computed(() => canvas.value?.references ?? [])
+const relations = computed(() => canvas.value?.relations ?? [])
 const nodeById = computed(() => new Map(flattened.value.map((item) => [item.node.id, item.node])))
 const selectedStructure = computed(() =>
   selectedStructureId.value ? nodeById.value.get(selectedStructureId.value) ?? null : null)
@@ -213,19 +220,6 @@ function childFunctionSummary(node: FmeaStructure): string {
     .filter(Boolean)
     .join(' / ')
 }
-
-const selectedParent = computed(() =>
-  selectedStructure.value?.parentId ? nodeById.value.get(selectedStructure.value.parentId) ?? null : null)
-const parentRows = computed(() =>
-  selectedParent.value ? rows.value.filter((row) => row.structureId === selectedParent.value!.id) : [])
-const childGroups = computed(() => {
-  const node = selectedStructure.value
-  if (!node) return []
-  return node.children.map((child) => ({
-    node: child,
-    rows: rows.value.filter((row) => row.structureId === child.id),
-  }))
-})
 
 function filterStructureTree(value: string, data: FmeaStructure): boolean {
   if (!value.trim()) return true
@@ -554,6 +548,7 @@ onMounted(async () => {
   await load()
   await loadAiStatus()
   void loadBaseDataOptions()
+  window.addEventListener('keydown', onWorkspaceKeydown)
   ready.value = true
 })
 
@@ -1598,6 +1593,7 @@ async function handleAiGenerate(payload: AiGeneratePayload) {
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWorkspaceKeydown)
   if (aiHighlightTimer) {
     clearTimeout(aiHighlightTimer)
     aiHighlightTimer = null
@@ -1663,10 +1659,38 @@ function deleteRowById(id: string) {
   if (row) void removeRow(row)
 }
 
-function showNetwork(kind: 'function' | 'failure') {
-  mode.value = 'relation'
-  relationShowFunctions.value = kind === 'function'
-  relationShowFailures.value = kind === 'failure'
+function openNetwork(kind: 'function' | 'failure', structureId?: string) {
+  const target = structureId ?? selectedStructureId.value
+  if (!target) {
+    ElMessage.warning('请先选择聚焦对象')
+    return
+  }
+  networkMode.value = kind
+  networkFocusId.value = target
+  networkVisible.value = true
+}
+
+function showNetwork(payload: { kind: 'function' | 'failure'; structureId: string }) {
+  openNetwork(payload.kind, payload.structureId)
+}
+
+function onRelationCreated(link: FmeaRelationLink) {
+  if (!canvas.value) return
+  canvas.value.relations = [...(canvas.value.relations ?? []), link]
+}
+
+function onRelationRemoved(id: string) {
+  if (!canvas.value) return
+  canvas.value.relations = (canvas.value.relations ?? []).filter((link) => link.id !== id)
+}
+
+/** 关系树视图下 Alt+Q / Alt+W 直接打开对应网络图。 */
+function onWorkspaceKeydown(event: KeyboardEvent) {
+  if (mode.value !== 'relation' || !event.altKey || networkVisible.value) return
+  const key = event.key.toLowerCase()
+  if (key !== 'q' && key !== 'w') return
+  event.preventDefault()
+  openNetwork(key === 'q' ? 'function' : 'failure')
 }
 
 async function saveOptimization() {
@@ -2045,102 +2069,27 @@ function exportCharacteristics() {
               {{ relationExpanded ? '收起' : '展开全部' }}
             </el-button>
             <span class="toolbar-divider" />
+            <el-button size="small" type="primary" plain :disabled="!selectedStructure"
+                       @click="openNetwork('function')">功能网 (Alt+Q)</el-button>
+            <el-button size="small" type="warning" plain :disabled="!selectedStructure"
+                       @click="openNetwork('failure')">失效网 (Alt+W)</el-button>
             <el-button size="small" @click="load()">刷新</el-button>
-            <span class="muted">以当前聚焦对象为中心查看上级 FE 与下级 FC</span>
+            <span class="muted">先选聚焦功能或失效，再在左右栏勾选建立关联；● 表示已关联</span>
           </div>
-          <div v-if="selectedStructure" class="relation-grid">
-            <section class="relation-column">
-              <header>
-                <div><small>上级</small><strong>聚焦对象的失效影响 FE</strong></div>
-                <el-button link type="primary" @click="relationExpanded = !relationExpanded">
-                  {{ relationExpanded ? '收起' : '展开' }}
-                </el-button>
-              </header>
-              <div class="relation-scroll">
-                <div v-if="selectedParent" class="relation-group">
-                  <button class="relation-node" @click="selectStructure(selectedParent.id)">
-                    <el-tag size="small" effect="plain">{{ selectedParent.nodeType }}</el-tag>
-                    {{ selectedParent.name }}
-                  </button>
-                  <div v-if="relationShowFunctions" class="relation-function">
-                    {{ selectedParent.functionDesc || '功能未填写' }}
-                    <span>{{ selectedParent.requirement || '要求未填写' }}</span>
-                  </div>
-                  <template v-if="relationShowFailures">
-                    <div v-for="row in (relationExpanded ? parentRows : parentRows.slice(0, 4))" :key="row.id"
-                         class="failure-item" @click="openAnalysisRowNode(row, 'failureEffect')">
-                      <span class="failure-dot fe" />
-                      <span>{{ row.feDesc || row.fmDesc || '失效影响未填写' }}</span>
-                      <el-tag :type="AP_TYPE[row.ap]" size="small" effect="plain">{{ row.ap }}</el-tag>
-                    </div>
-                  </template>
-                </div>
-                <el-empty v-else description="该层级没有上级对象" :image-size="54" />
-              </div>
-            </section>
 
-            <section class="relation-column focus-column">
-              <header>
-                <div><small>聚焦层级</small><strong>{{ selectedStructure.name }}</strong></div>
-                <el-tag size="small" :type="AP_TYPE[highestAp(selectedStructure.id)]" effect="plain">
-                  {{ highestAp(selectedStructure.id) || '—' }}
-                </el-tag>
-              </header>
-              <div class="relation-scroll">
-                <div v-if="relationShowFunctions" class="focus-functions">
-                  <div class="relation-function strong">
-                    {{ selectedStructure.functionDesc || '功能未填写' }}
-                    <span>{{ selectedStructure.requirement || '要求未填写' }}</span>
-                  </div>
-                </div>
-                <template v-if="relationShowFailures">
-                  <div v-for="row in (relationExpanded ? selectedStructureRows : selectedStructureRows.slice(0, 8))"
-                       :key="row.id" class="focus-failure" @click="openAnalysisRowNode(row, 'failureMode')">
-                    <div>
-                      <span class="failure-dot fm" />
-                      <strong>{{ row.fmDesc || '失效模式未填写' }}</strong>
-                    </div>
-                    <p>{{ row.feDesc || '失效影响未填写' }}</p>
-                    <el-tag :type="AP_TYPE[row.ap]" size="small" effect="plain">AP {{ row.ap }}</el-tag>
-                  </div>
-                  <el-empty v-if="!selectedStructureRows.length" description="当前节点还没有失效分析"
-                            :image-size="54" />
-                </template>
-              </div>
-            </section>
-
-            <section class="relation-column">
-              <header>
-                <div><small>下级</small><strong>聚焦对象的失效原因 FC</strong></div>
-                <el-button link type="primary" @click="relationExpanded = !relationExpanded">
-                  {{ relationExpanded ? '收起' : '展开' }}
-                </el-button>
-              </header>
-              <div class="relation-scroll">
-                <div v-for="group in (relationExpanded ? childGroups : childGroups.slice(0, 5))"
-                     :key="group.node.id" class="relation-group">
-                  <button class="relation-node" @click="selectStructure(group.node.id)">
-                    <el-tag size="small" effect="plain">{{ group.node.nodeType }}</el-tag>
-                    {{ group.node.name }}
-                  </button>
-                  <div v-if="relationShowFunctions" class="relation-function">
-                    {{ group.node.functionDesc || '功能未填写' }}
-                    <span>{{ group.node.requirement || '要求未填写' }}</span>
-                  </div>
-                  <template v-if="relationShowFailures">
-                    <div v-for="row in (relationExpanded ? group.rows : group.rows.slice(0, 3))" :key="row.id"
-                         class="failure-item" @click="openAnalysisRowNode(row, 'failureCause')">
-                      <span class="failure-dot fc" />
-                      <span>{{ row.fcDesc || row.fmDesc || '失效原因未填写' }}</span>
-                      <el-tag :type="AP_TYPE[row.ap]" size="small" effect="plain">{{ row.ap }}</el-tag>
-                    </div>
-                  </template>
-                </div>
-                <el-empty v-if="!childGroups.length" description="当前对象没有下级节点" :image-size="54" />
-              </div>
-            </section>
-          </div>
-          <el-empty v-else description="请先从左侧结构树选择聚焦对象" :image-size="80" />
+          <FmeaRelationTree v-if="canvas"
+                            :structures="structures" :rows="rows" :relations="relations"
+                            :focus-id="selectedStructureId" :readonly="readonly"
+                            :show-functions="relationShowFunctions"
+                            :show-failures="relationShowFailures"
+                            :expanded="relationExpanded"
+                            :project-id="projectStore.currentId ?? ''"
+                            :fmea-type="type"
+                            @select-structure="selectStructure"
+                            @open-row="openAnalysisRowNode"
+                            @link-created="onRelationCreated"
+                            @link-removed="onRelationRemoved"
+                            @toggle-expand="relationExpanded = !relationExpanded" />
         </template>
 
         <template v-else-if="mode === 'risk'">
@@ -3174,6 +3123,14 @@ function exportCharacteristics() {
       :provider="aiProvider"
       @saved="onAiDraftSaved"
     />
+
+    <FmeaNetworkDialog v-if="canvas"
+                       v-model="networkVisible"
+                       :mode="networkMode"
+                       :focus-id="networkFocusId"
+                       :structures="structures"
+                       :rows="rows"
+                       :relations="relations" />
   </div>
 </template>
 
