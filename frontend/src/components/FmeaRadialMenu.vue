@@ -185,6 +185,9 @@ function run(action: RadialAction) {
   border-radius: 50%;
   color: var(--color-text-inverse);
   background: var(--color-action-primary);
+  /* 外圈按钮都用 translate(-50%, -50%) 以 hotbox 原点为圆心，
+     中心按钮漏了这一步，左上角贴着原点，圆心就偏到了右下方。 */
+  transform: translate(-50%, -50%);
 
   small {
     color: var(--color-text-inverse);

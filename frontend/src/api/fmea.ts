@@ -205,6 +205,44 @@ export interface FmeaAiCharacteristicRow extends FmeaAiCharacteristicCandidate {
   selected: boolean
 }
 
+/** AI 推荐失效原因：先预览，勾选后由 applyCauseReferences 原子写入要素失效 + 引用。 */
+export interface FmeaAiCauseCandidate {
+  description: string
+  causeCategory: string | null
+  occurrence: number | null
+  detection: number | null
+  pcDesc: string | null
+  dcDesc: string | null
+  targetElementStructureId: string | null
+  targetElementName: string | null
+  rationale: string | null
+}
+
+export interface FmeaAiCauseDraft {
+  candidates: FmeaAiCauseCandidate[]
+  warnings: string[]
+  model: string | null
+}
+
+export interface FmeaAiCauseSelection {
+  description: string
+  causeCategory: string | null
+  occurrence: number | null
+  detection: number | null
+  pcDesc: string | null
+  dcDesc: string | null
+  targetElementStructureId: string | null
+  createElementCategory: string | null
+  createElementName: string | null
+}
+
+export interface FmeaAiCauseApplyResult {
+  created: number
+  rowIds: string[]
+  linkIds: string[]
+  labels: string[]
+}
+
 export const fmeaAiApi = {
   resolveAp: (severity: number, occurrence: number, detection: number) =>
     post<string>('/ai/fmea/ap', { severity, occurrence, detection }),
@@ -267,5 +305,19 @@ export const fmeaAiApi = {
     post<FmeaAiInlineResult>('/ai/fmea/inline', body, {
       params: { projectId, type },
       timeout: 240_000,
+    }),
+
+  inferCauseCandidates: (projectId: string, type: FmeaAiType,
+                         body: { structureId: string; sourceRowId: string }) =>
+    post<FmeaAiCauseDraft>('/ai/fmea/causes', body, {
+      params: { projectId, type },
+      timeout: 240_000,
+    }),
+
+  applyCauseReferences: (projectId: string, type: FmeaAiType,
+                         body: { sourceRowId: string; items: FmeaAiCauseSelection[] }) =>
+    post<FmeaAiCauseApplyResult>('/ai/fmea/causes/apply', body, {
+      params: { projectId, type },
+      timeout: 60_000,
     }),
 }

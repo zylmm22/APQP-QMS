@@ -25,6 +25,7 @@ import com.apqp.tools.fmea.mapper.FmeaStructureMapper;
 import com.apqp.tools.fmea.service.ApMatrixService;
 import com.apqp.tools.fmea.service.FmeaAiService;
 import com.apqp.tools.fmea.service.FmeaCompletenessService;
+import com.apqp.tools.fmea.service.FmeaReferenceService;
 import com.apqp.tools.fmea.service.FmeaRootNameService;
 import com.apqp.tools.fmea.service.FmeaService;
 import com.apqp.tools.pfd.mapper.BizProcessFlowMapper;
@@ -82,7 +83,7 @@ class FmeaAiInlineTests {
     private final FmeaService aiFmeaService = mock(FmeaService.class);
     private final FmeaAiService aiService = new FmeaAiService(vision, aiHeaderMapper,
             aiStructureMapper, aiRowMapper, aiCharacteristicMapper, aiFlowMapper, aiStepMapper,
-            aiAccess, aiApMatrix, aiFmeaService,
+            aiAccess, aiApMatrix, aiFmeaService, mock(FmeaReferenceService.class),
             new org.springframework.core.io.DefaultResourceLoader());
 
     @Test
@@ -187,7 +188,8 @@ class FmeaAiInlineTests {
             apMatrix, mock(BizProcessFlowMapper.class), mock(BizProcessStepMapper.class),
             mock(BizStepLinkMapper.class), mock(BizProductNodeMapper.class),
             mock(CpRowMapper.class), staleSource, lifecycle, mock(ProjectAccessService.class),
-            mock(FmeaCompletenessService.class), mock(FmeaRootNameService.class));
+            mock(FmeaCompletenessService.class), mock(FmeaRootNameService.class),
+            mock(FmeaReferenceService.class));
 
     @Test
     void inlineEffectFillsEmptyRowThenClonesNextEffect() {

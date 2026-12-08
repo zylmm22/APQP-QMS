@@ -2,6 +2,8 @@ package com.apqp.tools.fmea.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.apqp.common.core.R;
+import com.apqp.tools.fmea.dto.FmeaAiCauseApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiCauseDraft;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionSelectionRequest;
@@ -56,6 +58,31 @@ public class FmeaAiController {
                                              @RequestParam(defaultValue = "PFMEA") String type,
                                              @Valid @RequestBody FmeaAiNodeApplyRequest request) {
         return R.ok(fmeaAiService.applyNodes(projectId, type, request));
+    }
+
+    /** 工序失效模式的 4M 原因推荐（只预览，不写库）。 */
+    @PostMapping("/causes")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaAiCauseDraft> inferCauses(@RequestParam Long projectId,
+                                           @RequestParam(defaultValue = "PFMEA") String type,
+                                           @Valid @RequestBody FmeaAiCauseApplySource body) {
+        return R.ok(fmeaAiService.inferCauseCandidates(projectId, type,
+                body.structureId(), body.sourceRowId()));
+    }
+
+    /** 采纳 AI 原因：写入要素失效 + 建立 FC 引用，同一事务。 */
+    @PostMapping("/causes/apply")
+    @SaCheckPermission("fmea.edit")
+    public R<Map<String, Object>> applyCauses(@RequestParam Long projectId,
+                                              @RequestParam(defaultValue = "PFMEA") String type,
+                                              @Valid @RequestBody FmeaAiCauseApplyRequest request) {
+        return R.ok(fmeaAiService.applyCauseReferences(projectId, type, request));
+    }
+
+    public record FmeaAiCauseApplySource(
+            @jakarta.validation.constraints.NotNull Long structureId,
+            @jakarta.validation.constraints.NotNull Long sourceRowId
+    ) {
     }
 
     /* ------------------ 结构层：工序 / 要素 / 下级 ------------------ */

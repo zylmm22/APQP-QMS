@@ -24,8 +24,10 @@ import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import FmeaAnalysisCanvas from '@/components/FmeaAnalysisCanvas.vue'
 import FmeaAiDrawer from '@/components/FmeaAiDrawer.vue'
+import FmeaReferenceDialog from '@/components/FmeaReferenceDialog.vue'
 import ApBadge from '@/components/ApBadge.vue'
 import { choosePfdSyncMode } from '@/utils/pfdMapping'
+import { withReferenceRows } from '@/utils/fmeaReferences'
 import type { FmeaAiHighlight } from '@/utils/fmeaAiMenu'
 import type { UiTagType } from '@/types/ui'
 
@@ -177,6 +179,7 @@ const rows = computed(() => {
   const ids = pfdScopedStructureIds.value
   return ids ? source.filter((row) => Boolean(row.structureId && ids.has(row.structureId))) : source
 })
+const references = computed(() => canvas.value?.references ?? [])
 const nodeById = computed(() => new Map(flattened.value.map((item) => [item.node.id, item.node])))
 const selectedStructure = computed(() =>
   selectedStructureId.value ? nodeById.value.get(selectedStructureId.value) ?? null : null)
@@ -482,8 +485,9 @@ const reportIdentityLabel = computed(() =>
   type.value === 'PFMEA' ? '序号 / 过程步骤' : '序号 / 产品部件')
 const reportRows = computed<ReportEntry[]>(() => {
   const result: ReportEntry[] = []
+  const sourceRows = withReferenceRows(rows.value, references.value)
   flattened.value.forEach(({ node }) => {
-    const related = rows.value.filter((row) => row.structureId === node.id)
+    const related = sourceRows.filter((row) => row.structureId === node.id)
     if (!related.length && reportHideEmpty.value) return
     const parent = node.parentId ? nodeById.value.get(node.parentId) ?? null : null
     const lowerNames = node.children.map((child) => child.name).join(' / ')
@@ -1045,7 +1049,12 @@ const ANALYSIS_TITLES: Record<AnalysisKind, string> = {
   detectionControl: '探测措施 DC',
 }
 
-const analysisTitle = computed(() => ANALYSIS_TITLES[analysisKind.value])
+const analysisElementFailure = computed(() =>
+  analysisKind.value === 'failureMode'
+  && nodeById.value.get(analysisForm.structureId)?.nodeType === '工作要素')
+const analysisTitle = computed(() => analysisElementFailure.value
+  ? '要素失效'
+  : ANALYSIS_TITLES[analysisKind.value])
 const failureModeOptions = computed(() => [...new Set(
   [
     ...rows.value
@@ -1076,6 +1085,10 @@ function openAnalysisNode(kind: AnalysisKind, structureId: string, rowId?: strin
   analysisForm.severity = row?.severity ?? (kind === 'failureEffect' ? 5 : null)
   analysisForm.occurrence = row?.occurrence ?? (kind === 'preventionControl' ? 5 : null)
   analysisForm.detection = row?.detection ?? (kind === 'detectionControl' ? 5 : null)
+  if (kind === 'failureMode' && nodeById.value.get(structureId)?.nodeType === '工作要素') {
+    analysisForm.occurrence = analysisForm.occurrence ?? 5
+    analysisForm.detection = analysisForm.detection ?? 5
+  }
   analysisForm.impactScope = row?.impactScope ?? ''
   analysisForm.causeCategory = row?.causeCategory ?? ''
   analysisQuickPick.value = kind === 'failureMode' ? analysisForm.description : ''
@@ -1136,6 +1149,52 @@ function addCanvasNode(node: CanvasAddEvent) {
   if (node.kind === 'function') openFunction(node.structureId)
   else if (node.kind === 'characteristic') openAddCharacteristic(node.structureId)
   else openAnalysisNode(node.kind, node.structureId, undefined, node.sourceRowId)
+}
+
+/* ------------------------------ 失效网引用 ------------------------------ */
+const referenceDialogVisible = ref(false)
+const referenceMode = ref<'CAUSE' | 'EFFECT'>('CAUSE')
+const referenceSource = ref<{ structureId: string; sourceRowId: string; label: string } | null>(null)
+const referenceInitialTab = ref<'same' | 'previous' | 'ai' | 'downstream' | 'external' | null>(null)
+
+function openCauseReference(payload: { structureId: string; sourceRowId: string; label: string }) {
+  referenceMode.value = 'CAUSE'
+  referenceSource.value = payload
+  referenceInitialTab.value = null
+  referenceDialogVisible.value = true
+}
+
+function openEffectReference(payload: { structureId: string; sourceRowId: string; label: string }) {
+  referenceMode.value = 'EFFECT'
+  referenceSource.value = payload
+  referenceInitialTab.value = null
+  referenceDialogVisible.value = true
+}
+
+async function reloadAfterReference() {
+  await load(true)
+}
+
+async function focusReferenceSource(payload: { structureId: string; rowId?: string; targetKind?: string }) {
+  selectStructure(payload.structureId)
+  await nextTick()
+  if (payload.rowId) {
+    const prefix = payload.targetKind === 'ELEMENT_FAILURE' ? 'ef' : 'fm'
+    await analysisCanvasRef.value?.focusCanvasNode(`${prefix}:${payload.structureId}:${payload.rowId}`)
+  } else {
+    await analysisCanvasRef.value?.focusStructure(payload.structureId)
+  }
+}
+
+async function removeReference(linkId: string) {
+  try {
+    await ElMessageBox.confirm('解除这条失效引用？源要素失效/失效模式不会被删除。', '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  await fmeaApi.deleteReference(linkId)
+  ElMessage.success('已解除引用')
+  await load(true)
 }
 
 async function deleteCanvasNode(node: CanvasNodeEvent) {
@@ -1373,6 +1432,17 @@ let aiHighlightTimer: ReturnType<typeof setTimeout> | null = null
 async function handleAiGenerate(payload: AiGeneratePayload) {
   const projectId = projectStore.currentId
   if (!canEdit.value || !projectId || !aiConfigured.value) return
+  if (type.value === 'PFMEA' && payload.layer === 'CAUSE' && payload.node.kind === 'failureMode') {
+    referenceMode.value = 'CAUSE'
+    referenceSource.value = {
+      structureId: payload.node.structureId,
+      sourceRowId: payload.node.rowId ?? '',
+      label: payload.node.label,
+    }
+    referenceInitialTab.value = 'ai'
+    referenceDialogVisible.value = true
+    return
+  }
   if (aiInlineBusy.value.active) return
   aiInlineBusy.value = { active: true, layer: payload.layer, nodeId: payload.node.id }
   try {
@@ -1817,7 +1887,7 @@ function exportCharacteristics() {
             </el-button>
             <el-button v-if="!readonly && selectedStructure" size="small" type="primary" plain
                        @click="openAnalysisNode('failureMode', selectedStructure.id)">
-              新增失效模式
+              {{ selectedStructure.nodeType === '工作要素' ? '新增要素失效' : '新增失效模式' }}
             </el-button>
             <el-button v-if="!readonly && selectedStructure" size="small" plain
                        @click="openFunction(selectedStructure.id)">
@@ -1831,7 +1901,8 @@ function exportCharacteristics() {
             <el-switch v-model="showNodeFailures" size="small" active-text="显示失效" />
           </div>
           <FmeaAnalysisCanvas ref="analysisCanvasRef"
-                              :structures="structures" :rows="rows" :selected-id="selectedStructureId"
+                              :structures="structures" :rows="rows" :references="references"
+                              :selected-id="selectedStructureId"
                               :root-label="analysisObjectName"
                               :readonly="readonly" :show-failures="showNodeFailures"
                               :ai-available="aiConfigured" :fmea-type="type"
@@ -1839,6 +1910,10 @@ function exportCharacteristics() {
                               @select="selectStructure" @edit="openStructure"
                               @edit-node="editCanvasNode"
                               @add-node="addCanvasNode"
+                              @link-cause="openCauseReference"
+                              @link-effect="openEffectReference"
+                              @focus-reference="focusReferenceSource"
+                              @delete-reference="removeReference"
                               @delete-canvas-node="deleteCanvasNode"
                               @delete-node="deleteStructureById"
                               @delete-row="deleteRowById"
@@ -2815,6 +2890,24 @@ function exportCharacteristics() {
             </el-select>
           </el-form-item>
         </template>
+        <template v-if="analysisElementFailure">
+          <el-form-item label="频度 O">
+            <el-select v-model="analysisForm.occurrence" clearable style="width: 100%" placeholder="选择 1-10">
+              <el-option v-for="score in 10" :key="score" :label="String(score)" :value="score" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="探测度 D">
+            <el-select v-model="analysisForm.detection" clearable style="width: 100%" placeholder="选择 1-10">
+              <el-option v-for="score in 10" :key="score" :label="String(score)" :value="score" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="原因分类">
+            <el-select v-model="analysisForm.causeCategory" clearable style="width: 100%">
+              <el-option v-for="value in elementCategoryOptions" :key="value"
+                         :label="value" :value="value" />
+            </el-select>
+          </el-form-item>
+        </template>
         <el-form-item v-if="analysisKind === 'failureCause'" label="原因分类">
           <el-select v-model="analysisForm.causeCategory" clearable style="width: 100%">
             <el-option v-for="value in elementCategoryOptions" :key="value"
@@ -2840,6 +2933,13 @@ function exportCharacteristics() {
         <el-button type="primary" @click="saveAnalysisNode">保存（Alt+Enter）</el-button>
       </template>
     </el-dialog>
+
+    <FmeaReferenceDialog v-model="referenceDialogVisible" :mode="referenceMode"
+                         :project-id="projectStore.currentId ?? ''" type="PFMEA"
+                         :source="referenceSource" :structures="structures"
+                         :initial-tab="referenceInitialTab"
+                         :readonly="readonly" :ai-available="aiConfigured"
+                         @saved="reloadAfterReference" />
 
     <!-- 第 6 步优化措施：只编辑当前风险行的优化字段 -->
     <el-dialog v-model="optimizationDialog"

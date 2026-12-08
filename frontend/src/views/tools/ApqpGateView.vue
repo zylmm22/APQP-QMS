@@ -297,27 +297,29 @@ watch(() => route.query.phase, (value) => {
           </el-table-column>
           <el-table-column label="操作" width="212" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" size="small" @click="openEdit(row)">
-                {{ row.status === '待审批' || row.status === '已批准' || !canEditDoc(row.code) ? '查看' : '填表' }}
-              </el-button>
-              <el-button v-if="(row.status === '编制中' || row.status === '未开始' || row.status === '已退回')
-                             && canEditDoc(row.code)"
-                         link type="primary" size="small" @click="submit(row)">提交</el-button>
-              <el-button v-if="row.status === '待审批' && canApproveDoc(row.code)"
-                         link type="success" size="small"
-                         :disabled="selfReviewBlocked(row)" @click="approve(row)">批准</el-button>
-              <el-button v-if="row.status === '待审批' && canApproveDoc(row.code)"
-                         link type="danger" size="small"
-                         :disabled="selfReviewBlocked(row)" @click="reject(row)">退回</el-button>
-              <el-dropdown trigger="click" @command="(format: 'docx' | 'xlsx') => exportDeliverable(row, format)">
-                <el-button link type="info" size="small">导出</el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="docx">导出 Word（.docx）</el-dropdown-item>
-                    <el-dropdown-item command="xlsx">导出 Excel（.xlsx）</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <div class="row-actions">
+                <el-button link type="primary" size="small" @click="openEdit(row)">
+                  {{ row.status === '待审批' || row.status === '已批准' || !canEditDoc(row.code) ? '查看' : '填表' }}
+                </el-button>
+                <el-button v-if="(row.status === '编制中' || row.status === '未开始' || row.status === '已退回')
+                               && canEditDoc(row.code)"
+                           link type="primary" size="small" @click="submit(row)">提交</el-button>
+                <el-button v-if="row.status === '待审批' && canApproveDoc(row.code)"
+                           link type="success" size="small"
+                           :disabled="selfReviewBlocked(row)" @click="approve(row)">批准</el-button>
+                <el-button v-if="row.status === '待审批' && canApproveDoc(row.code)"
+                           link type="danger" size="small"
+                           :disabled="selfReviewBlocked(row)" @click="reject(row)">退回</el-button>
+                <el-dropdown trigger="click" @command="(format: 'docx' | 'xlsx') => exportDeliverable(row, format)">
+                  <el-button link type="info" size="small">导出</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="docx">导出 Word（.docx）</el-dropdown-item>
+                      <el-dropdown-item command="xlsx">导出 Excel（.xlsx）</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -422,5 +424,27 @@ watch(() => route.query.phase, (value) => {
 
 .pct-count {
   font-size: 11px;
+}
+
+/*
+ * 操作列：`填表/提交` 是 el-button，`导出` 被 el-dropdown 包了一层。
+ * Element Plus 用 `.el-button + .el-button` 加左外边距，跨过下拉容器后间距就断了；
+ * 而 inline-block 基线对齐又让下拉里的按钮偏高。统一交给 flex 管对齐与间距。
+ */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+
+  :deep(.el-button) {
+    margin-left: 0;
+  }
+
+  :deep(.el-dropdown) {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+  }
 }
 </style>

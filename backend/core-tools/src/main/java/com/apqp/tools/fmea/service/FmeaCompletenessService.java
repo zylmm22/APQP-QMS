@@ -2,6 +2,7 @@ package com.apqp.tools.fmea.service;
 
 import com.apqp.common.exception.BizException;
 import com.apqp.tools.fmea.dto.FmeaCompleteness;
+import com.apqp.tools.fmea.dto.FmeaRowLinkView;
 import com.apqp.tools.fmea.entity.FmeaHeader;
 import com.apqp.tools.fmea.entity.FmeaRow;
 import com.apqp.tools.fmea.entity.FmeaStructure;
@@ -41,6 +42,7 @@ public class FmeaCompletenessService {
     private final BizProcessFlowMapper flowMapper;
     private final ProjectAccessService projectAccessService;
     private final ApMatrixService apMatrixService;
+    private final FmeaReferenceService referenceService;
 
     public FmeaCompleteness check(Long projectId, String type) {
         return check(projectId, type, null);
@@ -74,6 +76,12 @@ public class FmeaCompletenessService {
                 .filter(row -> row.getStructureId() != null && scope.structureIds().contains(row.getStructureId()))
                 .toList();
 
+        List<FmeaRowLinkView> references = referenceService.resolveCanvas(header, allStructures, allRows)
+                .stream()
+                .filter(reference -> reference.sourceStructureId() != null
+                        && scope.structureIds().contains(reference.sourceStructureId()))
+                .toList();
+
         List<String> blocking = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         List<FmeaCompleteness.Step> steps = new ArrayList<>();
@@ -81,8 +89,8 @@ public class FmeaCompletenessService {
         steps.add(planStep(header, blocking));
         steps.add(structureStep(header, structures, pfdId != null, blocking, warnings));
         steps.add(functionStep(header, structures, blocking, warnings));
-        steps.add(failureStep(header, structures, rows, blocking, warnings));
-        steps.add(riskStep(rows, blocking, warnings));
+        steps.add(failureStep(header, structures, rows, references, blocking, warnings));
+        steps.add(riskStep(rows, allStructures, references, blocking, warnings));
         steps.add(optimizationStep(rows, blocking, warnings));
 
         int summaryCompleted = StringUtils.hasText(header.getSummary()) ? 1 : 0;
@@ -186,11 +194,15 @@ public class FmeaCompletenessService {
 
     private FmeaCompleteness.Step failureStep(FmeaHeader header, List<FmeaStructure> structures,
                                                List<FmeaRow> rows,
+                                               List<FmeaRowLinkView> references,
                                                List<String> blocking, List<String> warnings) {
         List<String> messages = new ArrayList<>();
         List<FmeaCompleteness.StepTarget> targets = new ArrayList<>();
         Map<Long, List<FmeaRow>> rowsByStructure = new HashMap<>();
         rows.forEach(row -> rowsByStructure.computeIfAbsent(row.getStructureId(), key -> new ArrayList<>()).add(row));
+        Map<Long, List<FmeaRowLinkView>> referencesBySource = new HashMap<>();
+        references.forEach(reference -> referencesBySource
+                .computeIfAbsent(reference.sourceRowId(), key -> new ArrayList<>()).add(reference));
         int completed = 0;
         List<FmeaStructure> required = analysisNodes(header, structures);
         boolean includeDescendants = "PFMEA".equals(header.getFmeaType());
@@ -199,13 +211,17 @@ public class FmeaCompletenessService {
             List<FmeaRow> chainRows = subtree.stream()
                     .flatMap(item -> rowsByStructure.getOrDefault(item.getId(), List.of()).stream())
                     .toList();
-            if (chainRows.stream().anyMatch(this::validFailureChain)) {
+            if (chainRows.stream().anyMatch(this::validFailureChain)
+                    || chainRows.stream().anyMatch(row -> hasReferencedCause(row, referencesBySource))) {
                 completed++;
             } else {
                 messages.add("节点「" + node.getName() + "」没有完整的 FE/FM/FC 失效链");
                 targets.add(target(node));
             }
         }
+        references.stream().filter(reference -> !reference.resolved())
+                .findFirst().ifPresent(reference ->
+                        messages.add("存在无法解析的失效引用，请删除或修复"));
         if (required.isEmpty() && !structures.isEmpty()) messages.add("当前范围没有可校验的过程步骤");
         if (!messages.isEmpty()) blocking.add("第 4 步失效分析未完成：" + joinFirst(messages));
         return new FmeaCompleteness.Step(4, "失效分析", completed, required.size(),
@@ -213,11 +229,29 @@ public class FmeaCompletenessService {
                 distinct(messages), distinctTargets(targets));
     }
 
-    private FmeaCompleteness.Step riskStep(List<FmeaRow> rows, List<String> blocking,
-                                            List<String> warnings) {
+    private boolean hasReferencedCause(FmeaRow row, Map<Long, List<FmeaRowLinkView>> referencesBySource) {
+        if (!StringUtils.hasText(row.getFeDesc()) || !StringUtils.hasText(row.getFmDesc())) {
+            return false;
+        }
+        return referencesBySource.getOrDefault(row.getId(), List.of()).stream()
+                .anyMatch(reference -> "CAUSE".equals(reference.linkType())
+                        && reference.resolved()
+                        && StringUtils.hasText(reference.targetDesc()));
+    }
+
+    private FmeaCompleteness.Step riskStep(List<FmeaRow> rows, List<FmeaStructure> structures,
+                                            List<FmeaRowLinkView> references,
+                                            List<String> blocking, List<String> warnings) {
         List<String> messages = new ArrayList<>();
+        Set<Long> elementIds = new HashSet<>();
+        structures.stream().filter(node -> "工作要素".equals(node.getNodeType()))
+                .forEach(node -> elementIds.add(node.getId()));
         int completed = 0;
         for (FmeaRow row : rows) {
+            // 4M 要素失效是原因源，不参与工序 FM 的 S/O/D 硬校验。
+            if (row.getStructureId() != null && elementIds.contains(row.getStructureId())) {
+                continue;
+            }
             if (validScore(row.getSeverity()) && validScore(row.getOccurrence())
                     && validScore(row.getDetection())) {
                 String current = apMatrixService.lookup(row.getSeverity(), row.getOccurrence(), row.getDetection());
@@ -231,6 +265,16 @@ public class FmeaCompletenessService {
             }
             if (!StringUtils.hasText(row.getPcDesc()) || !StringUtils.hasText(row.getDcDesc())) {
                 warnings.add("存在 PC/DC 未完整的风险行");
+            }
+        }
+        for (FmeaRowLinkView reference : references) {
+            if (!reference.resolved()) {
+                messages.add("存在无法解析的失效引用，请删除或修复");
+                continue;
+            }
+            if ("CAUSE".equals(reference.linkType())
+                    && (!validScore(reference.occurrence()) || !validScore(reference.detection()))) {
+                messages.add("引用原因「" + reference.targetDesc() + "」缺少频度/探测度");
             }
         }
         if (!messages.isEmpty()) blocking.add("第 5 步风险分析未完成：" + joinFirst(messages));

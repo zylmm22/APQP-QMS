@@ -252,6 +252,11 @@ public class ControlPlanService {
                 .eq(FmeaStructure::getFmeaId, header.getId()))
                 .forEach(structure -> structures.put(structure.getId(), structure));
         for (FmeaRow fmeaRow : fmeaRows) {
+            FmeaStructure owner = structures.get(fmeaRow.getStructureId());
+            // 4M 要素失效只作为失效原因来源，不单独生成控制计划行。
+            if (owner != null && "工作要素".equals(owner.getNodeType())) {
+                continue;
+            }
             BizProcessStep step = matchStep(fmeaRow, stepsByNo, stepsById, structures);
             if (step == null) {
                 skippedItems.add("PFMEA 行「" + shortText(fmeaRow.getFcDesc()) + "」未匹配到 PFD 工序");

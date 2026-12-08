@@ -774,7 +774,7 @@ onBeforeUnmount(() => {
       <el-empty description="还没有平面布置图，点「新建布置图」开始" :image-size="96" />
     </div>
 
-    <div v-else v-loading="loading" class="card">
+    <div v-else v-loading="loading" class="card plan-card">
       <div class="hint muted">
         {{ tool === 'rect' ? '按住鼠标拖出一个矩形即可画房间'
           : tool === 'line' ? '按住鼠标从起点拖到终点画连线，可开启箭头表示产品流转'
@@ -993,6 +993,26 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
+/*
+ * 单屏布局：页头 / 工具栏固定，画布卡片吃掉剩余高度。
+ * 外层 .main 本身是滚动容器，这里把 .page 撑满它的内容盒，
+ * 画布不再用 16:9 比例乘出 900px 的固定高度，避免整页上下滚动。
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  /* .main 的可视高度 = 视口 - 顶栏 - 上下内边距；不依赖百分比高度在 flex 父级里的解析 */
+  height: calc(100vh - var(--header-height) - var(--space-6) - var(--space-8));
+  min-height: 420px;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .hint {
   margin-bottom: 8px;
   font-size: 12px;
@@ -1000,9 +1020,9 @@ onBeforeUnmount(() => {
 
 .floor-canvas {
   position: relative;
+  flex: 1;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 460px;
+  min-height: 360px;
   background: #fdfefe;
   border: 1px solid var(--apqp-border);
   border-radius: var(--apqp-radius);
@@ -1248,6 +1268,22 @@ onBeforeUnmount(() => {
 }
 
 @media print {
+  /* 打印回到内容高度 + 固定比例，不跟着屏幕的单屏弹性布局被压缩 */
+  .page {
+    display: block;
+    height: auto;
+  }
+
+  .plan-card {
+    display: block;
+  }
+
+  .floor-canvas {
+    flex: none;
+    aspect-ratio: 16 / 9;
+    min-height: 460px;
+  }
+
   .grid-bg {
     display: none;
   }

@@ -54,7 +54,7 @@ const PFMEA_ACTIONS: AiAction[] = [
   { key: 'function', label: 'AI 功能', hint: '生成 4 条功能与要求' },
   { key: 'characteristic', label: 'AI 特性', hint: '生成 4 条过程特性' },
   { key: 'failureMode', label: 'AI 失效', hint: '生成 4 条失效模式' },
-  { key: 'failureCause', label: 'AI 原因', hint: '生成 4 条失效原因' },
+  // PFMEA 的失效原因统一从 4M 要素失效 / 上工序 FM 引用，走「添加失效原因」弹窗。
   { key: 'failureEffect', label: 'AI 后果', hint: '生成 4 条失效后果' },
   { key: 'preventionControl', label: 'AI 预防措施', hint: '生成 4 条预防控制' },
   { key: 'detectionControl', label: 'AI 探测措施', hint: '生成 4 条探测控制' },
