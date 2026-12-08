@@ -16,6 +16,7 @@ import com.apqp.tools.fmea.mapper.FmeaStructureMapper;
 import com.apqp.tools.fmea.service.ApMatrixService;
 import com.apqp.tools.fmea.service.FmeaCompletenessService;
 import com.apqp.tools.fmea.service.FmeaReferenceService;
+import com.apqp.tools.fmea.service.FmeaRelationService;
 import com.apqp.tools.fmea.service.FmeaRootNameService;
 import com.apqp.tools.fmea.service.FmeaService;
 import com.apqp.tools.pfd.mapper.BizProcessFlowMapper;
@@ -69,7 +70,8 @@ class FmeaAiNodeApplyTests {
             mock(BizStepLinkMapper.class), mock(BizProductNodeMapper.class),
             mock(CpRowMapper.class), staleSource, lifecycle, access,
             mock(FmeaCompletenessService.class), mock(FmeaRootNameService.class),
-            org.mockito.Mockito.mock(FmeaReferenceService.class));
+            org.mockito.Mockito.mock(FmeaReferenceService.class),
+            org.mockito.Mockito.mock(FmeaRelationService.class));
 
     @Test
     void applyAiStructuresDerivesChildTypeAndSkipsDuplicates() {

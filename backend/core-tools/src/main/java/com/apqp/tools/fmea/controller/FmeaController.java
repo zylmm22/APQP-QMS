@@ -12,10 +12,13 @@ import com.apqp.tools.fmea.dto.FmeaCanvas;
 import com.apqp.tools.fmea.dto.FmeaPlanRequest;
 import com.apqp.tools.fmea.dto.FmeaReferenceCandidateView;
 import com.apqp.tools.fmea.dto.FmeaReferenceCreateRequest;
+import com.apqp.tools.fmea.dto.FmeaRelationLinkRequest;
+import com.apqp.tools.fmea.dto.FmeaRelationLinkView;
 import com.apqp.tools.fmea.dto.FmeaRowLinkView;
 import com.apqp.tools.fmea.dto.FmeaRowSaveRequest;
 import com.apqp.tools.fmea.dto.StructureSaveRequest;
 import com.apqp.tools.fmea.service.FmeaReferenceService;
+import com.apqp.tools.fmea.service.FmeaRelationService;
 import com.apqp.tools.fmea.service.FmeaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +44,7 @@ public class FmeaController {
 
     private final FmeaService fmeaService;
     private final FmeaReferenceService fmeaReferenceService;
+    private final FmeaRelationService fmeaRelationService;
     private final com.apqp.tools.fmea.export.FmeaExportService fmeaExportService;
 
     @GetMapping
@@ -100,6 +104,30 @@ public class FmeaController {
     @SaCheckPermission("fmea.edit")
     public R<Void> deleteReference(@PathVariable Long id) {
         fmeaReferenceService.deleteLink(id);
+        return R.ok();
+    }
+
+    /* ---------------- 关系树：功能网 / 失效网关联 ---------------- */
+
+    @GetMapping("/relations")
+    public R<List<FmeaRelationLinkView>> relations(@RequestParam Long projectId,
+                                                   @RequestParam(defaultValue = "PFMEA") String type) {
+        return R.ok(fmeaRelationService.list(projectId, type));
+    }
+
+    @PostMapping("/relations")
+    @SaCheckPermission("fmea.edit")
+    public R<FmeaRelationLinkView> createRelation(
+            @RequestParam Long projectId,
+            @RequestParam(defaultValue = "PFMEA") String type,
+            @RequestBody FmeaRelationLinkRequest request) {
+        return R.ok(fmeaRelationService.create(projectId, type, request));
+    }
+
+    @DeleteMapping("/relations/{id}")
+    @SaCheckPermission("fmea.edit")
+    public R<Void> deleteRelation(@PathVariable Long id) {
+        fmeaRelationService.delete(id);
         return R.ok();
     }
 
