@@ -9,6 +9,7 @@ public record FmeaCanvas(
         FmeaHeader header,
         List<StructureNodeView> structures,
         List<FmeaRowView> rows,
+        List<FmeaRowLinkView> references,
         Map<String, Long> apSummary
 ) {
 }

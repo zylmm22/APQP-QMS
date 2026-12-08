@@ -376,7 +376,7 @@ watch(() => projectStore.currentId, (id) => {
       </el-collapse>
     </div>
 
-    <div class="card">
+    <div class="card msa-study-card">
       <div class="card-head">
         <span class="card-title">新建 GR&amp;R 研究（{{ OPERATORS }} 评价人 × {{ TRIALS }} 次 × {{ PARTS }} 零件）</span>
         <span class="card-hint">从台账选量具后自动带出名称与编号</span>
@@ -420,7 +420,7 @@ watch(() => projectStore.currentId, (id) => {
       </div>
     </div>
 
-    <div v-if="preview" class="card">
+    <div v-if="preview" class="card msa-result-card">
       <div class="card-head">
         <span class="card-title">GR&amp;R 结果</span>
         <span class="head-tags">
@@ -488,12 +488,12 @@ watch(() => projectStore.currentId, (id) => {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card msa-history-card">
       <div class="card-head">
         <span class="card-title">历史研究</span>
         <span class="card-hint">点「查看」把结果与统计图重新载入上面；导出按所选研究生成</span>
       </div>
-      <el-table v-loading="loading" :data="studies" size="small">
+      <el-table v-loading="loading" :data="studies" size="small" max-height="240">
         <el-table-column prop="code" label="编号" width="120" />
         <el-table-column prop="gaugeName" label="量具" min-width="140" />
         <el-table-column prop="charName" label="特性" width="130" />
@@ -547,13 +547,43 @@ watch(() => projectStore.currentId, (id) => {
 </template>
 
 <style scoped lang="scss">
-.data-grid {
+/*
+ * 单屏布局：页头 / 工具栏 / 历史研究固定高度，
+ * “新建研究”卡片吃掉剩余空间，数据矩阵在卡片内部滚动。
+ * 试算结果卡片出现时页面才允许整体滚动，避免默认状态就出现长滚动条。
+ */
+.page {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 320px;
+  /* .main 的可视高度 = 视口 - 顶栏 - 上下内边距 */
+  height: calc(100vh - var(--header-height) - var(--space-6) - var(--space-8));
+  min-height: 0;
+}
+
+.page > .page-head,
+.page > .toolbar {
+  flex: none;
+}
+
+.page > .card {
+  flex: none;
+}
+
+.page > .msa-study-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 300px;
+}
+
+.data-grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 96px;
   overflow: auto;
-  padding: 6px 2px;
+  padding: 4px 2px;
 }
 
 .data-row {
@@ -609,7 +639,7 @@ watch(() => projectStore.currentId, (id) => {
 }
 
 .msa-form :deep(.el-form-item) {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .msa-form :deep(.el-form-item__content) > * {

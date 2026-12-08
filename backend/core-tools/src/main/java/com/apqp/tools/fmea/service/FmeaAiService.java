@@ -2,6 +2,8 @@ package com.apqp.tools.fmea.service;
 
 import com.apqp.common.exception.BizException;
 import com.apqp.tools.ai.AiVisionService;
+import com.apqp.tools.fmea.dto.FmeaAiCauseApplyRequest;
+import com.apqp.tools.fmea.dto.FmeaAiCauseDraft;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristic;
 import com.apqp.tools.fmea.dto.FmeaAiCharacteristicDraft;
 import com.apqp.tools.fmea.dto.FmeaAiFunctionDraft;
@@ -99,6 +101,7 @@ public class FmeaAiService {
     private final ProjectAccessService projectAccessService;
     private final ApMatrixService apMatrixService;
     private final FmeaService fmeaService;
+    private final FmeaReferenceService referenceService;
     private final ResourceLoader resourceLoader;
     private volatile String sodCriteria;
 
@@ -231,20 +234,24 @@ public class FmeaAiService {
         String failureMode = source != null && StringUtils.hasText(source.getFmDesc())
                 ? source.getFmDesc().trim() : cleanText(request.failureMode(), 1000);
         String failureCause = source == null ? "" : cleanText(source.getFcDesc(), 1000);
+        boolean elementContext = "工作要素".equals(context.focus().getNodeType());
         if (kind.needsFailureMode() && !StringUtils.hasText(failureMode)) {
             throw new BizException("请先选择失效模式，再推导" + kind.label());
         }
-        if (kind.needsFailureCause() && !StringUtils.hasText(failureCause)) {
+        if (kind.needsFailureCause() && !StringUtils.hasText(failureCause) && !elementContext) {
             throw new BizException("请先选择失效原因，再推导" + kind.label());
         }
+        // 要素层没有 FC 文本，用要素失效本身作为 PC/DC 的上下文。
+        String causeContext = StringUtils.hasText(failureCause)
+                ? failureCause : (elementContext ? failureMode : "");
         JsonNode root = visionService.complete(kind.systemPrompt(),
-                nodePrompt(context, kind, failureMode, failureCause));
+                nodePrompt(context, kind, failureMode, causeContext));
         JsonNode array = root.isArray() ? root : root.path("candidates");
         if (!array.isArray() || array.isEmpty()) {
             throw new BizException("AI 没有返回" + kind.label() + "候选，请补充上下文后重试");
         }
 
-        Set<String> existing = existingNodeKeys(context, kind, failureMode, failureCause);
+        Set<String> existing = existingNodeKeys(context, kind, failureMode, causeContext);
         List<FmeaAiNodeDraft.Candidate> candidates = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -290,13 +297,133 @@ public class FmeaAiService {
         }
         return new FmeaAiNodeDraft(kind.code(), context.header().getProjectId(),
                 context.header().getFmeaType(), context.focus().getId(), context.focus().getName(),
-                parentLabel(kind, failureMode, failureCause), candidates, warnings, visionService.model());
+                parentLabel(kind, failureMode, causeContext), candidates, warnings, visionService.model());
     }
 
     /** 用户勾选单类型候选后写入独立分析节点。 */
     public Map<String, Object> applyNodes(Long projectId, String type,
                                           FmeaAiNodeApplyRequest request) {
         return fmeaService.applyAiNodes(projectId, type, request);
+    }
+
+    /**
+     * 在「添加失效原因」弹窗内推荐 4M 要素原因。
+     *
+     * <p>只返回候选，不写库；用户确认后由 {@code FmeaReferenceService.applyAiCauses}
+     * 在一个事务里写入要素失效与引用。</p>
+     */
+    public FmeaAiCauseDraft inferCauseCandidates(Long projectId, String type,
+                                                 Long structureId, Long sourceRowId) {
+        Context context = requireContext(projectId, type, structureId);
+        if (!"PFMEA".equals(context.header().getFmeaType())
+                || !"过程步骤".equals(context.focus().getNodeType())) {
+            throw new BizException("只有 PFMEA 过程步骤可以推荐失效原因");
+        }
+        FmeaRow source = context.rows().stream()
+                .filter(row -> row.getId().equals(sourceRowId))
+                .findFirst()
+                .orElseThrow(() -> new BizException(404, "失效模式分析行不存在"));
+        if (!StringUtils.hasText(source.getFmDesc())) {
+            throw new BizException("请先填写失效模式再推荐原因");
+        }
+        List<FmeaStructure> elements = context.structures().stream()
+                .filter(node -> "工作要素".equals(node.getNodeType()))
+                .filter(node -> context.focus().getId().equals(node.getParentId()))
+                .toList();
+        String systemPrompt = BASE_SYSTEM_PROMPT + """
+                本轮只做 4M 失效原因推荐：
+                1. 输入是一个工序失效模式 FM、工序功能，以及该工序已有的 4M 工作要素。
+                2. 每条原因必须能归入 人/机/料/法/环；优先使用已有要素，不重复已有要素失效。
+                3. 原因描述的是要素自身失效（如“检验员漏检”“量具精度不稳定”），不是工序 FM 本身。
+                4. occurrence / detection 按 1-10 估计；pcDesc / dcDesc 可为空，不得编造试验数据。
+                5. 只输出 4 条独立候选。
+                """;
+        JsonNode root = visionService.complete(systemPrompt, causePrompt(context, source, elements));
+        JsonNode array = root.isArray() ? root : root.path("candidates");
+        if (!array.isArray() || array.isEmpty()) {
+            throw new BizException("AI 没有返回失效原因候选，请补充要素信息后重试");
+        }
+        Set<String> existing = context.rows().stream()
+                .filter(row -> row.getStructureId() != null)
+                .filter(row -> elements.stream().anyMatch(element -> element.getId().equals(row.getStructureId())))
+                .map(FmeaRow::getFmDesc)
+                .filter(StringUtils::hasText)
+                .map(this::normalizeKey)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<FmeaAiCauseDraft.Candidate> candidates = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        int duplicates = 0;
+        for (JsonNode node : iterable(array)) {
+            if (candidates.size() >= MAX_NODE_CANDIDATES) break;
+            String description = cleanText(node.path("description").asText(
+                    node.path("causeDescription").asText("")), 1000);
+            if (!StringUtils.hasText(description) || !seen.add(normalizeKey(description))
+                    || existing.contains(normalizeKey(description))) {
+                duplicates++;
+                continue;
+            }
+            CauseType causeType = normalizeCauseType(node.path("causeCategory").asText(""));
+            FmeaStructure target = elements.stream()
+                    .filter(element -> causeType.label() != null
+                            && causeType.label().equals(element.getWorkElementCategory()))
+                    .findFirst().orElse(null);
+            candidates.add(new FmeaAiCauseDraft.Candidate(
+                    description,
+                    causeType.label(),
+                    firstScore(node.path("occurrence"), null),
+                    firstScore(node.path("detection"), null),
+                    cleanText(node.path("pcDesc").asText(""), 1000),
+                    cleanText(node.path("dcDesc").asText(""), 1000),
+                    target == null ? null : target.getId(),
+                    target == null ? null : target.getName(),
+                    cleanText(node.path("rationale").asText(""), 500)));
+        }
+        if (duplicates > 0) warnings.add("已忽略 " + duplicates + " 条重复或为空的候选");
+        if (candidates.isEmpty()) {
+            throw new BizException("AI 返回的失效原因候选全部无效或重复，请调整输入后重试");
+        }
+        return new FmeaAiCauseDraft(candidates, warnings, visionService.model());
+    }
+
+    public Map<String, Object> applyCauseReferences(Long projectId, String type,
+                                                    FmeaAiCauseApplyRequest request) {
+        return referenceService.applyAiCauses(projectId, type, request);
+    }
+
+    private String causePrompt(Context context, FmeaRow source, List<FmeaStructure> elements) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("【工序】").append(safe(context.focus().getName())).append('\n');
+        builder.append("【工序功能】").append(safe(context.focus().getFunctionDesc())).append('\n');
+        builder.append("【失效模式 FM】").append(safe(source.getFmDesc())).append('\n');
+        builder.append("【已有 4M 要素】\n");
+        if (elements.isEmpty()) {
+            builder.append("- 暂无\n");
+        } else {
+            elements.forEach(element -> builder.append("- ")
+                    .append(safe(element.getWorkElementCategory())).append(':')
+                    .append(safe(element.getName())).append('\n'));
+        }
+        builder.append("【已有要素失效】\n");
+        List<String> existing = context.rows().stream()
+                .filter(row -> row.getStructureId() != null)
+                .filter(row -> elements.stream().anyMatch(element -> element.getId().equals(row.getStructureId())))
+                .map(FmeaRow::getFmDesc)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        if (existing.isEmpty()) {
+            builder.append("- 暂无\n");
+        } else {
+            existing.forEach(item -> builder.append("- ").append(item).append('\n'));
+        }
+        builder.append("""
+                【输出严格 JSON】
+                只返回如下 JSON 对象，不要输出任何其他文字：
+                {"candidates":[{"description":"要素失效描述","causeCategory":"人|机|料|法|环","occurrence":5,"detection":5,"pcDesc":"","dcDesc":"","rationale":"依据"}]}
+                只输出 4 条。
+                """);
+        return builder.toString();
     }
 
     /**

@@ -10,8 +10,12 @@ import com.apqp.tools.fmea.dto.CharacteristicLibraryRequest;
 import com.apqp.tools.fmea.dto.CharacteristicSaveRequest;
 import com.apqp.tools.fmea.dto.FmeaCanvas;
 import com.apqp.tools.fmea.dto.FmeaPlanRequest;
+import com.apqp.tools.fmea.dto.FmeaReferenceCandidateView;
+import com.apqp.tools.fmea.dto.FmeaReferenceCreateRequest;
+import com.apqp.tools.fmea.dto.FmeaRowLinkView;
 import com.apqp.tools.fmea.dto.FmeaRowSaveRequest;
 import com.apqp.tools.fmea.dto.StructureSaveRequest;
+import com.apqp.tools.fmea.service.FmeaReferenceService;
 import com.apqp.tools.fmea.service.FmeaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +40,7 @@ import java.util.List;
 public class FmeaController {
 
     private final FmeaService fmeaService;
+    private final FmeaReferenceService fmeaReferenceService;
     private final com.apqp.tools.fmea.export.FmeaExportService fmeaExportService;
 
     @GetMapping
@@ -67,6 +72,34 @@ public class FmeaController {
                                       @RequestParam(defaultValue = "DFMEA") String type,
                                       @RequestBody Map<String, String> body) {
         fmeaService.saveStructureImage(projectId, type, body.get("imageData"));
+        return R.ok();
+    }
+
+    /* ---------------- 失效网引用 ---------------- */
+
+    /** 添加失效原因 / 失效后果弹窗的候选列表。 */
+    @GetMapping("/references/candidates")
+    public R<List<FmeaReferenceCandidateView>> referenceCandidates(
+            @RequestParam Long projectId,
+            @RequestParam(defaultValue = "PFMEA") String type,
+            @RequestParam Long sourceRowId,
+            @RequestParam String scope) {
+        return R.ok(fmeaReferenceService.candidates(projectId, type, sourceRowId, scope));
+    }
+
+    @PostMapping("/references")
+    @SaCheckPermission("fmea.edit")
+    public R<List<FmeaRowLinkView>> createReferences(
+            @RequestParam Long projectId,
+            @RequestParam(defaultValue = "PFMEA") String type,
+            @Valid @RequestBody FmeaReferenceCreateRequest request) {
+        return R.ok(fmeaReferenceService.createLinks(projectId, type, request));
+    }
+
+    @DeleteMapping("/references/{id}")
+    @SaCheckPermission("fmea.edit")
+    public R<Void> deleteReference(@PathVariable Long id) {
+        fmeaReferenceService.deleteLink(id);
         return R.ok();
     }
 

@@ -19,6 +19,7 @@ import com.apqp.tools.fmea.mapper.FmeaRowMapper;
 import com.apqp.tools.fmea.mapper.FmeaStructureMapper;
 import com.apqp.tools.fmea.service.ApMatrixService;
 import com.apqp.tools.fmea.service.FmeaAiService;
+import com.apqp.tools.fmea.service.FmeaReferenceService;
 import com.apqp.tools.fmea.service.FmeaService;
 import com.apqp.tools.pfd.mapper.BizProcessFlowMapper;
 import com.apqp.tools.pfd.mapper.BizProcessStepMapper;
@@ -55,7 +56,8 @@ class FmeaAiLayerTests {
     private final FmeaService fmeaService = mock(FmeaService.class);
     private final FmeaAiService service = new FmeaAiService(vision, headerMapper,
             structureMapper, rowMapper, characteristicMapper, flowMapper, stepMapper, access,
-            apMatrix, fmeaService, new DefaultResourceLoader());
+            apMatrix, fmeaService, org.mockito.Mockito.mock(FmeaReferenceService.class),
+            new DefaultResourceLoader());
 
     @Test
     void functionLayerDeduplicatesExistingAndWarnsMissingRequirement() throws Exception {

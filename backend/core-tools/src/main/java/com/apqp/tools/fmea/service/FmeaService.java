@@ -100,6 +100,7 @@ public class FmeaService {
     private final ProjectAccessService projectAccessService;
     private final FmeaCompletenessService completenessService;
     private final FmeaRootNameService rootNameService;
+    private final FmeaReferenceService referenceService;
 
     /** 读取时需要补齐历史行的 AP，因此按写权限决定是否回写落库。 */
     @Transactional
@@ -166,7 +167,8 @@ public class FmeaService {
                         LinkedHashMap::new,
                         java.util.stream.Collectors.mapping(CharacteristicView::of,
                                 java.util.stream.Collectors.toList())));
-        return new FmeaCanvas(header, buildTree(structures, characteristics), rowViews, summary);
+        return new FmeaCanvas(header, buildTree(structures, characteristics), rowViews,
+                referenceService.resolveCanvas(header, structures, rows), summary);
     }
 
     /* ------------------------------------------- 第 1 步 / 第 7 步 */
@@ -262,6 +264,9 @@ public class FmeaService {
                 Wrappers.<FmeaCharacteristic>lambdaQuery().eq(FmeaCharacteristic::getStructureId, id));
         if (characteristics != null && characteristics > 0) {
             throw new BizException("该节点已有 " + characteristics + " 条特性，请先删除特性");
+        }
+        if (referenceService.hasLinksForStructure(id)) {
+            throw new BizException("该节点被失效原因/后果引用，请先解除引用");
         }
         structureMapper.deleteById(id);
     }
@@ -651,6 +656,7 @@ public class FmeaService {
                     .in(FmeaAction::getRowId, rows.stream().map(FmeaRow::getId).toList()));
             rowMapper.delete(Wrappers.<FmeaRow>lambdaQuery().in(FmeaRow::getStructureId, ids));
         }
+        referenceService.deleteLinksForStructures(ids);
         characteristicMapper.delete(Wrappers.<FmeaCharacteristic>lambdaQuery()
                 .in(FmeaCharacteristic::getStructureId, ids));
         structureMapper.deleteBatchIds(ids);
@@ -1026,7 +1032,7 @@ public class FmeaService {
             }
             copyAnalysisContext(source, row);
         }
-        applyAnalysisNode(row, request);
+        applyAnalysisNode(row, structure, request);
         rowMapper.insert(row);
         persistNullableScores(row);
         markDownstreamStale(header, "独立分析节点被新增");
@@ -1039,12 +1045,18 @@ public class FmeaService {
         if (request.structureId() != null && !request.structureId().equals(row.getStructureId())) {
             throw new BizException("不能把分析节点移动到另一结构");
         }
-        applyAnalysisNode(row, request);
+        FmeaStructure structure = structureMapper.selectById(row.getStructureId());
+        String oldFmDesc = row.getFmDesc();
+        applyAnalysisNode(row, structure, request);
         rowMapper.updateById(row);
+        if ("failureMode".equals(request.kind())) {
+            referenceService.propagateFmText(row.getStructureId(), oldFmDesc, row.getFmDesc());
+        }
+        referenceService.refreshSnapshotsForRow(row);
         markDownstreamStale(headerMapper.selectById(row.getFmeaId()), "独立分析节点被修改");
     }
 
-    private void applyAnalysisNode(FmeaRow row, AnalysisNodeSaveRequest request) {
+    private void applyAnalysisNode(FmeaRow row, FmeaStructure structure, AnalysisNodeSaveRequest request) {
         String kind = request.kind() == null ? "" : request.kind().trim();
         if (!ANALYSIS_NODE_KINDS.contains(kind)) {
             throw new BizException("不支持的分析节点类型");
@@ -1056,8 +1068,20 @@ public class FmeaService {
         validateOptionalScore(request.occurrence());
         validateOptionalScore(request.detection());
         String description = request.description().trim();
+        boolean elementFailure = "failureMode".equals(kind)
+                && structure != null && "工作要素".equals(structure.getNodeType());
         switch (kind) {
-            case "failureMode" -> row.setFmDesc(description);
+            case "failureMode" -> {
+                row.setFmDesc(description);
+                if (elementFailure) {
+                    row.setSeverity(request.severity());
+                    row.setOccurrence(request.occurrence());
+                    row.setDetection(request.detection());
+                    row.setCauseCategory(StringUtils.hasText(request.causeCategory())
+                            ? request.causeCategory().trim()
+                            : blankToNull(structure.getWorkElementCategory()));
+                }
+            }
             case "failureEffect" -> {
                 row.setFeDesc(description);
                 row.setSeverity(request.severity());
@@ -1077,7 +1101,7 @@ public class FmeaService {
             }
             default -> throw new BizException("不支持的分析节点类型");
         }
-        row.setAp(validScore(row.getSeverity()) && validScore(row.getOccurrence())
+        row.setAp(!elementFailure && validScore(row.getSeverity()) && validScore(row.getOccurrence())
                 && validScore(row.getDetection())
                 ? apMatrixService.lookup(row.getSeverity(), row.getOccurrence(), row.getDetection())
                 : null);
@@ -1509,8 +1533,10 @@ public class FmeaService {
                     || !StringUtils.hasText(source.getFmDesc())
                     || normalizeAiText(source.getFmDesc()).equals(normalizeAiText(row.getFmDesc()));
             case "preventionControl", "detectionControl" -> source == null
-                    || !StringUtils.hasText(source.getFcDesc())
-                    || normalizeAiText(source.getFcDesc()).equals(normalizeAiText(row.getFcDesc()));
+                    || (!StringUtils.hasText(source.getFcDesc())
+                    ? (!StringUtils.hasText(source.getFmDesc())
+                    || normalizeAiText(source.getFmDesc()).equals(normalizeAiText(row.getFmDesc())))
+                    : normalizeAiText(source.getFcDesc()).equals(normalizeAiText(row.getFcDesc())));
             default -> true;
         };
     }
@@ -1649,6 +1675,12 @@ public class FmeaService {
         if (structure == null || !structure.getFmeaId().equals(row.getFmeaId())) {
             throw new BizException("结构节点不属于当前 FMEA");
         }
+        if (request.structureId() != null && !request.structureId().equals(row.getStructureId())
+                && referenceService.hasLinksForRow(row.getId())) {
+            throw new BizException("该分析行被失效引用锚定，不能移动到另一结构；请先解除引用");
+        }
+        Long oldStructureId = row.getStructureId();
+        String oldFmDesc = row.getFmDesc();
         applyRow(row, request, header);
         // 整行快照显式落库：删除处置决定、清空措施后评分等 null 字段必须真正清掉
         rowMapper.update(null, Wrappers.<FmeaRow>lambdaUpdate()
@@ -1680,6 +1712,11 @@ public class FmeaService {
                 .set(FmeaRow::getPostDetection, row.getPostDetection())
                 .set(FmeaRow::getPostAp, row.getPostAp())
                 .set(FmeaRow::getRemark, row.getRemark()));
+        if (oldStructureId != null && oldStructureId.equals(row.getStructureId())
+                && oldFmDesc != null && !oldFmDesc.equals(row.getFmDesc())) {
+            referenceService.propagateFmText(row.getStructureId(), oldFmDesc, row.getFmDesc());
+        }
+        referenceService.refreshSnapshotsForRow(row);
         markDownstreamStale(header, "分析行被修改");
         return row.getAp();
     }
@@ -1688,6 +1725,7 @@ public class FmeaService {
     public void deleteRow(Long id) {
         FmeaRow existing = requireRow(id);
         FmeaHeader header = headerMapper.selectById(existing.getFmeaId());
+        referenceService.reanchorBeforeRowDelete(id, existing.getFmeaId());
         rowMapper.deleteById(id);
         markDownstreamStale(header, "分析行被删除");
         actionMapper.delete(Wrappers.<FmeaAction>lambdaQuery().eq(FmeaAction::getRowId, id));

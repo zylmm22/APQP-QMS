@@ -8,7 +8,9 @@ import com.apqp.tools.fmea.entity.FmeaStructure;
 import com.apqp.tools.fmea.mapper.FmeaHeaderMapper;
 import com.apqp.tools.fmea.mapper.FmeaRowMapper;
 import com.apqp.tools.fmea.mapper.FmeaStructureMapper;
+import com.apqp.tools.fmea.dto.FmeaRowLinkView;
 import com.apqp.tools.fmea.service.ApMatrixService;
+import com.apqp.tools.fmea.service.FmeaReferenceService;
 import com.apqp.tools.fmea.service.FmeaRootNameService;
 import com.apqp.tools.pfd.entity.BizProcessStep;
 import com.apqp.tools.pfd.mapper.BizProcessStepMapper;
@@ -52,10 +54,12 @@ import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * FMEA 标准表导出（AIAG-VDA 七步法）。
@@ -130,6 +134,7 @@ public class FmeaExportService {
     private final FmeaRowMapper rowMapper;
     private final BizProcessStepMapper stepMapper;
     private final ApMatrixService apMatrixService;
+    private final FmeaReferenceService referenceService;
     private final ApqpProjectMapper projectMapper;
     private final ProjectAccessService projectAccessService;
     private final FmeaRootNameService rootNameService;
@@ -165,6 +170,9 @@ public class FmeaExportService {
             buildSod(workbook, styles, pfmea);
             buildData(workbook, styles, pfmea, rows);
             buildSpecialChars(workbook, styles, pfmea, rows);
+            if (pfmea) {
+                buildElementSources(workbook, styles, header);
+            }
 
             workbook.setSheetOrder(sheetName, 0);
             workbook.setActiveSheet(0);
@@ -196,52 +204,137 @@ public class FmeaExportService {
         List<FmeaRow> rows = rowMapper.selectList(Wrappers.<FmeaRow>lambdaQuery()
                 .eq(FmeaRow::getFmeaId, header.getId())
                 .orderByAsc(FmeaRow::getSeq));
+        List<FmeaRowLinkView> references = referenceService.resolveCanvas(header, structures, rows);
+        Map<Long, List<FmeaRowLinkView>> referencesBySource = new HashMap<>();
+        references.stream().filter(FmeaRowLinkView::resolved)
+                .forEach(reference -> referencesBySource
+                        .computeIfAbsent(reference.sourceRowId(), key -> new ArrayList<>()).add(reference));
+
         List<FmeaExcelRow> result = new ArrayList<>();
+        Set<String> anchorSeen = new HashSet<>();
         for (FmeaRow row : rows) {
             List<FmeaStructure> chain = chainOf(row.getStructureId(), byId);
-            FmeaExcelRow excel = new FmeaExcelRow();
-            excel.setRowId(row.getId());
-            excel.setStructureId(row.getStructureId());
-            excel.setStructurePath(chain.stream().map(FmeaStructure::getName)
-                    .reduce((left, right) -> left + " / " + right).orElse(null));
-            excel.setSeq(row.getSeq());
-            excel.setCharNo(row.getCharNo());
-            excel.setSpecialSymbol(row.getSpecialSymbol());
-            excel.setStructureLevel1(nameAt(chain, 0));
-            excel.setStructureLevel2(nameAt(chain, 1));
-            excel.setStructureLevel3(nameAt(chain, 2));
-            excel.setFunction1(functionAt(chain, 0));
-            excel.setFunction2(functionAt(chain, 1));
-            excel.setFunction3(functionAt(chain, 2));
             FmeaStructure leaf = chain.isEmpty() ? null : chain.get(chain.size() - 1);
-            if (leaf != null && leaf.getStepId() != null) {
-                excel.setStepNo(stepNos.get(leaf.getStepId()));
+            // 纯要素失效只在「要素失效来源」页展示；旧版完整链仍按普通行导出。
+            if (leaf != null && "工作要素".equals(leaf.getNodeType())
+                    && !(StringUtils.hasText(row.getFeDesc())
+                    && StringUtils.hasText(row.getFcDesc()) && validSod(row))) {
+                continue;
             }
-            excel.setFeDesc(row.getFeDesc());
-            excel.setSeverity(row.getSeverity());
-            excel.setFmDesc(row.getFmDesc());
-            excel.setFcDesc(row.getFcDesc());
-            excel.setPcDesc(row.getPcDesc());
-            excel.setOccurrence(row.getOccurrence());
-            excel.setDcDesc(row.getDcDesc());
-            excel.setDetection(row.getDetection());
-            excel.setAp(row.getAp());
-            excel.setActionDesc(row.getActionDesc());
-            excel.setActionOwner(row.getActionOwner());
-            excel.setActionDue(row.getActionDue() == null ? null : row.getActionDue().toString());
-            excel.setActionStatus(row.getActionStatus());
-            excel.setActionTaken(row.getActionTaken());
-            excel.setActionDoneAt(row.getActionDoneAt() == null ? null : row.getActionDoneAt().toString());
-            excel.setPostSeverity(row.getPostSeverity());
-            excel.setPostOccurrence(row.getPostOccurrence());
-            excel.setPostDetection(row.getPostDetection());
-            excel.setPostAp(row.getPostAp());
-            excel.setRemark("AI_ASSISTED".equals(row.getSource())
-                    ? "[AI 辅助] " + (StringUtils.hasText(row.getRemark()) ? row.getRemark() : "")
-                    : row.getRemark());
+            FmeaExcelRow excel = toExcelRow(row, chain, stepNos);
             result.add(excel);
+
+            if (!StringUtils.hasText(row.getFmDesc())) {
+                continue;
+            }
+            String fmKey = row.getStructureId() + "|" + row.getFmDesc().replaceAll("\\s+", "").toLowerCase();
+            if (!anchorSeen.add(fmKey)) {
+                continue;
+            }
+            for (FmeaRowLinkView reference : referencesBySource.getOrDefault(row.getId(), List.of())) {
+                if ("CAUSE".equals(reference.linkType())) {
+                    FmeaExcelRow extra = toExcelRow(row, chain, stepNos);
+                    String origin = "ELEMENT_FAILURE".equals(reference.targetKind())
+                            ? reference.targetStructureName() : reference.targetStepName();
+                    extra.setFcDesc((StringUtils.hasText(origin) ? origin + "：" : "")
+                            + reference.targetDesc());
+                    extra.setPcDesc(joinTexts(reference.pcDescs()));
+                    extra.setDcDesc(joinTexts(reference.dcDescs()));
+                    extra.setOccurrence(reference.occurrence());
+                    extra.setDetection(reference.detection());
+                    extra.setAp(ap(extra.getSeverity(), reference.occurrence(), reference.detection()));
+                    extra.setRemark(appendRemark(extra.getRemark(), "[引用]"));
+                    FmeaStructure target = reference.targetStructureId() == null ? null
+                            : byId.get(reference.targetStructureId());
+                    if (target != null && "工作要素".equals(target.getNodeType())) {
+                        extra.setStructureLevel3(target.getName());
+                        extra.setFunction3(target.getFunctionDesc());
+                    }
+                    result.add(extra);
+                } else {
+                    FmeaExcelRow extra = toExcelRow(row, chain, stepNos);
+                    extra.setFeDesc(reference.targetDesc());
+                    extra.setSeverity(reference.severity());
+                    extra.setAp(ap(reference.severity(), extra.getOccurrence(), extra.getDetection()));
+                    extra.setRemark(appendRemark(extra.getRemark(), "[引用]"));
+                    result.add(extra);
+                }
+            }
         }
         return result;
+    }
+
+    private FmeaExcelRow toExcelRow(FmeaRow row, List<FmeaStructure> chain,
+                                    Map<Long, String> stepNos) {
+        FmeaExcelRow excel = new FmeaExcelRow();
+        excel.setRowId(row.getId());
+        excel.setStructureId(row.getStructureId());
+        excel.setStructurePath(chain.stream().map(FmeaStructure::getName)
+                .reduce((left, right) -> left + " / " + right).orElse(null));
+        excel.setSeq(row.getSeq());
+        excel.setCharNo(row.getCharNo());
+        excel.setSpecialSymbol(row.getSpecialSymbol());
+        excel.setStructureLevel1(nameAt(chain, 0));
+        excel.setStructureLevel2(nameAt(chain, 1));
+        excel.setStructureLevel3(nameAt(chain, 2));
+        excel.setFunction1(functionAt(chain, 0));
+        excel.setFunction2(functionAt(chain, 1));
+        excel.setFunction3(functionAt(chain, 2));
+        FmeaStructure leaf = chain.isEmpty() ? null : chain.get(chain.size() - 1);
+        if (leaf != null && leaf.getStepId() != null) {
+            excel.setStepNo(stepNos.get(leaf.getStepId()));
+        }
+        excel.setFeDesc(row.getFeDesc());
+        excel.setSeverity(row.getSeverity());
+        excel.setFmDesc(row.getFmDesc());
+        excel.setFcDesc(row.getFcDesc());
+        excel.setPcDesc(row.getPcDesc());
+        excel.setOccurrence(row.getOccurrence());
+        excel.setDcDesc(row.getDcDesc());
+        excel.setDetection(row.getDetection());
+        excel.setAp(row.getAp());
+        excel.setActionDesc(row.getActionDesc());
+        excel.setActionOwner(row.getActionOwner());
+        excel.setActionDue(row.getActionDue() == null ? null : row.getActionDue().toString());
+        excel.setActionStatus(row.getActionStatus());
+        excel.setActionTaken(row.getActionTaken());
+        excel.setActionDoneAt(row.getActionDoneAt() == null ? null : row.getActionDoneAt().toString());
+        excel.setPostSeverity(row.getPostSeverity());
+        excel.setPostOccurrence(row.getPostOccurrence());
+        excel.setPostDetection(row.getPostDetection());
+        excel.setPostAp(row.getPostAp());
+        excel.setRemark("AI_ASSISTED".equals(row.getSource())
+                ? "[AI 辅助] " + (StringUtils.hasText(row.getRemark()) ? row.getRemark() : "")
+                : row.getRemark());
+        return excel;
+    }
+
+    private boolean validSod(FmeaRow row) {
+        return validScore(row.getSeverity()) && validScore(row.getOccurrence())
+                && validScore(row.getDetection());
+    }
+
+    private boolean validScore(Integer value) {
+        return value != null && value >= 1 && value <= 10;
+    }
+
+    private String ap(Integer severity, Integer occurrence, Integer detection) {
+        if (!validScore(severity) || !validScore(occurrence) || !validScore(detection)) {
+            return null;
+        }
+        return apMatrixService.lookup(severity, occurrence, detection);
+    }
+
+    private String joinTexts(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        return values.stream().filter(StringUtils::hasText).distinct()
+                .collect(java.util.stream.Collectors.joining("；"));
+    }
+
+    private String appendRemark(String remark, String suffix) {
+        return StringUtils.hasText(remark) ? remark + " " + suffix : suffix;
     }
 
     /* ============================================================ 表单页 */
@@ -644,6 +737,80 @@ public class FmeaExportService {
     }
 
     /* ============================================================ 特殊特性页 */
+
+    /** 4M 要素失效来源：主表不单列，集中在本页供追溯与复用。 */
+    private void buildElementSources(XSSFWorkbook workbook, Styles styles, FmeaHeader header) {
+        List<FmeaStructure> structures = structureMapper.selectList(
+                Wrappers.<FmeaStructure>lambdaQuery().eq(FmeaStructure::getFmeaId, header.getId()));
+        Map<Long, FmeaStructure> byId = new LinkedHashMap<>();
+        structures.forEach(node -> byId.put(node.getId(), node));
+        List<FmeaRow> rows = rowMapper.selectList(Wrappers.<FmeaRow>lambdaQuery()
+                .eq(FmeaRow::getFmeaId, header.getId()).orderByAsc(FmeaRow::getSeq));
+        List<FmeaRowLinkView> references = referenceService.resolveCanvas(header, structures, rows);
+        Map<Long, Long> linkedCounts = new HashMap<>();
+        references.stream().filter(reference -> "CAUSE".equals(reference.linkType()))
+                .filter(reference -> reference.targetRowId() != null)
+                .forEach(reference -> linkedCounts.merge(reference.targetRowId(), 1L, Long::sum));
+
+        XSSFSheet sheet = workbook.createSheet("要素失效来源");
+        sheet.setDisplayGridlines(false);
+        String[] heads = {"4M", "工作要素", "要素失效", "S", "O", "D", "PC", "DC", "被引用次数"};
+        double[] widths = {6, 22, 36, 5, 5, 5, 30, 30, 10};
+        for (int index = 0; index < widths.length; index++) {
+            sheet.setColumnWidth(index, (int) Math.round(widths[index] * 256));
+        }
+        Row title = sheet.createRow(0);
+        title.setHeightInPoints(26);
+        merged(sheet, title, 0, heads.length - 1, "要素失效来源（4M）", styles.sheetTitle);
+        Row subtitle = sheet.createRow(1);
+        subtitle.setHeightInPoints(22);
+        merged(sheet, subtitle, 0, heads.length - 1,
+                "这些行只作为工序 FM 的失效原因来源；主表通过 [引用] 行展开。", styles.info);
+        Row headRow = sheet.createRow(2);
+        headRow.setHeightInPoints(22);
+        for (int index = 0; index < heads.length; index++) {
+            XSSFCell cell = (XSSFCell) headRow.createCell(index);
+            cell.setCellValue(heads[index]);
+            cell.setCellStyle(styles.head);
+        }
+
+        Map<String, List<FmeaRow>> groups = new LinkedHashMap<>();
+        for (FmeaRow row : rows) {
+            FmeaStructure node = byId.get(row.getStructureId());
+            if (node == null || !"工作要素".equals(node.getNodeType())) continue;
+            String text = StringUtils.hasText(row.getFmDesc()) ? row.getFmDesc() : row.getFcDesc();
+            if (!StringUtils.hasText(text)) continue;
+            groups.computeIfAbsent(node.getId() + "|" + text, key -> new ArrayList<>()).add(row);
+        }
+        int rowIndex = 3;
+        for (List<FmeaRow> group : groups.values()) {
+            FmeaRow sample = group.get(0);
+            FmeaStructure node = byId.get(sample.getStructureId());
+            XSSFRow row = sheet.createRow(rowIndex++);
+            row.setHeightInPoints(30);
+            value(row, 0, node == null ? null : node.getWorkElementCategory(), styles.center);
+            value(row, 1, node == null ? null : node.getName(), styles.bodyLeft);
+            value(row, 2, StringUtils.hasText(sample.getFmDesc()) ? sample.getFmDesc() : sample.getFcDesc(),
+                    styles.bodyLeft);
+            value(row, 3, score(group, FmeaRow::getSeverity), styles.center);
+            value(row, 4, score(group, FmeaRow::getOccurrence), styles.center);
+            value(row, 5, score(group, FmeaRow::getDetection), styles.center);
+            value(row, 6, distinctText(group, FmeaRow::getPcDesc), styles.bodyLeft);
+            value(row, 7, distinctText(group, FmeaRow::getDcDesc), styles.bodyLeft);
+            long linked = group.stream().mapToLong(item -> linkedCounts.getOrDefault(item.getId(), 0L)).sum();
+            value(row, 8, linked == 0 ? "0" : String.valueOf(linked), styles.center);
+        }
+    }
+
+    private String score(List<FmeaRow> rows, java.util.function.Function<FmeaRow, Integer> getter) {
+        Integer value = rows.stream().map(getter).filter(Objects::nonNull).max(Integer::compareTo).orElse(null);
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String distinctText(List<FmeaRow> rows,
+                                java.util.function.Function<FmeaRow, String> getter) {
+        return joinTexts(rows.stream().map(getter).filter(StringUtils::hasText).distinct().toList());
+    }
 
     private void buildSpecialChars(XSSFWorkbook workbook, Styles styles, boolean pfmea,
                                    List<FmeaExcelRow> rows) {

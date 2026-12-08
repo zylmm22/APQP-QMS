@@ -125,7 +125,8 @@ class FmeaBulkRowsTests {
             Map<String, Object> independent = jdbc.queryForMap(
                     "SELECT fm_desc, pc_desc, occurrence, ap FROM fmea_row WHERE id=?",
                     preventionId);
-            assertEquals("压接不足", independent.get("fm_desc"));
+            // PFMEA 同一失效模式分组按文本聚合，改 FM 时同组行一起改名，引用才不会断。
+            assertEquals("压接高度不足", independent.get("fm_desc"));
             assertEquals("压接机点检", independent.get("pc_desc"));
             assertEquals(5, ((Number) independent.get("occurrence")).intValue());
             assertNull(independent.get("ap"));

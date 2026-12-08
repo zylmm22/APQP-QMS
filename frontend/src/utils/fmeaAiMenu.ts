@@ -15,6 +15,9 @@ export interface FmeaAiMenuTarget {
   nodeType?: string | null
   /** 当前节点所属结构是否已经有功能；决定「AI 功能」和「AI 原因」是否可用。 */
   hasFunction: boolean
+  /** 所属结构的 nodeType（过程项 / 过程步骤 / 工作要素）；用于 PFMEA 分层菜单。 */
+  structureNodeType?: string | null
+  failureRole?: string | null
 }
 
 export interface FmeaAiMenuItem {
@@ -57,6 +60,7 @@ const PFMEA_ITEMS: MenuDefinition[] = [
   { layer: 'FUNCTION', label: 'AI 功能' },
   { layer: 'CHARACTERISTIC', label: 'AI 特性' },
   { layer: 'FAILURE', label: 'AI 失效' },
+  { layer: 'CAUSE', label: 'AI 原因' },
   { layer: 'EFFECT', label: 'AI 后果' },
   { layer: 'PREVENTION', label: 'AI 预防措施' },
   { layer: 'DETECTION', label: 'AI 探测措施' },
@@ -96,13 +100,53 @@ function structureNodeTypeEnabled(
   return layer === 'WORK_ELEMENT' && target.nodeType === '过程步骤'
 }
 
+function elementContext(target: FmeaAiMenuTarget): boolean {
+  return target.structureNodeType === '工作要素'
+}
+
 function kindEnabled(layer: FmeaAiLayer, target: FmeaAiMenuTarget): boolean {
   if (!LAYER_KINDS[layer].includes(target.kind)) return false
   // 功能字段只有一个：已有功能时不能再生成，否则会得到两个并列的功能节点。
   if (layer === 'FUNCTION' && target.hasFunction) return false
   // 原因推导会让后端复用功能上下文；功能为空时先让用户补功能。
-  if (layer === 'CAUSE' && !target.hasFunction) return false
+  if (layer === 'CAUSE' && (!target.hasFunction || elementContext(target))) return false
+  if ((layer === 'PREVENTION' || layer === 'DETECTION')
+      && target.kind === 'failureMode' && elementContext(target)) {
+    return true
+  }
   return true
+}
+
+/** PFMEA 分层：工序层与 4M 要素层只显示各自允许的生成项。 */
+function layerVisible(layer: FmeaAiLayer, target: FmeaAiMenuTarget | null, type: 'DFMEA' | 'PFMEA'): boolean {
+  if (type !== 'PFMEA' || !target) return true
+  if (layer === 'PROCESS_STEP') {
+    return target.kind === 'structure' && target.structureNodeType === '过程项'
+  }
+  if (layer === 'WORK_ELEMENT') {
+    return target.kind === 'structure' && target.structureNodeType === '过程步骤'
+  }
+  if (layer === 'CAUSE' || layer === 'EFFECT') {
+    return target.kind === 'failureMode' && target.structureNodeType === '过程步骤'
+  }
+  return true
+}
+
+function labelFor(layer: FmeaAiLayer, fallback: string, target: FmeaAiMenuTarget | null): string {
+  if (!target || target.structureNodeType !== '工作要素') {
+    if (target?.structureNodeType === '过程步骤') {
+      if (layer === 'FUNCTION') return 'AI 工序功能'
+      if (layer === 'CHARACTERISTIC') return 'AI 产品特性'
+      if (layer === 'FAILURE') return 'AI 失效模式'
+    }
+    return fallback
+  }
+  if (layer === 'FUNCTION') return 'AI 要素功能'
+  if (layer === 'CHARACTERISTIC') return 'AI 过程特性'
+  if (layer === 'FAILURE') return 'AI 要素失效'
+  if (layer === 'PREVENTION') return 'AI 预防措施 PC'
+  if (layer === 'DETECTION') return 'AI 探测措施 DC'
+  return fallback
 }
 
 function reasonFor(layer: FmeaAiLayer, target: FmeaAiMenuTarget, type: FmeaAiType): string {
@@ -118,6 +162,9 @@ function reasonFor(layer: FmeaAiLayer, target: FmeaAiMenuTarget, type: FmeaAiTyp
   }
   if (layer === 'CAUSE' && !target.hasFunction) {
     return '请先补全当前节点功能'
+  }
+  if (layer === 'CAUSE' && elementContext(target)) {
+    return '仅工序层失效模式可推荐原因'
   }
   if (layer === 'CHARACTERISTIC' || layer === 'FAILURE') {
     return '请选中结构、功能或特性节点'
@@ -146,12 +193,15 @@ export function buildAiMenuItems(
   readonly: boolean,
   aiAvailable: boolean,
 ): FmeaAiMenuItem[] {
-  const definitions = type === 'DFMEA' ? DFMEA_ITEMS : PFMEA_ITEMS
+  const definitions = (type === 'DFMEA' ? DFMEA_ITEMS : PFMEA_ITEMS)
+    .filter((definition) => layerVisible(definition.layer, target, type))
   const blocked = aiMenuHint(target, readonly, aiAvailable)
   return definitions.map((definition) => {
+    const label = labelFor(definition.layer, definition.label, target)
     if (blocked || !target) {
       return {
         ...definition,
+        label,
         enabled: false,
         reason: blocked ?? '请先在分析树中选中一个节点',
       }
@@ -160,6 +210,7 @@ export function buildAiMenuItems(
       && structureNodeTypeEnabled(definition.layer, target, type)
     return {
       ...definition,
+      label,
       enabled,
       reason: enabled ? null : reasonFor(definition.layer, target, type),
     }

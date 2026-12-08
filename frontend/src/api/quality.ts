@@ -156,10 +156,68 @@ export interface PfdStructureSyncResult extends PfdStructurePreview {
   sourceFlowName: string
 }
 
+export type FmeaLinkType = 'CAUSE' | 'EFFECT'
+export type FmeaTargetKind = 'ELEMENT_FAILURE' | 'STEP_FAILURE' | 'EXTERNAL_FE'
+
+/** PFMEA 失效网引用（后端已解析 PC/DC/O/D/S）。 */
+export interface FmeaReference {
+  id: string
+  linkType: FmeaLinkType
+  sourceRowId: string
+  sourceStructureId: string
+  sourceFmDesc?: string | null
+  sourceStructureName?: string | null
+  targetRowId?: string | null
+  targetStructureId?: string | null
+  targetStructureName?: string | null
+  targetStepName?: string | null
+  targetKind: FmeaTargetKind
+  targetDesc?: string | null
+  targetCategory?: string | null
+  severity?: number | null
+  occurrence?: number | null
+  detection?: number | null
+  pcDescs: string[]
+  dcDescs: string[]
+  ap?: string | null
+  resolved: boolean
+}
+
+export interface FmeaReferenceCandidate {
+  scope: string
+  targetKind: FmeaTargetKind
+  targetRowId?: string | null
+  targetStructureId?: string | null
+  targetStructureName?: string | null
+  targetStepName?: string | null
+  targetCategory?: string | null
+  failureDesc: string
+  feDesc?: string | null
+  severity?: number | null
+  occurrence?: number | null
+  detection?: number | null
+  pcDescs: string[]
+  dcDescs: string[]
+  alreadyLinked: boolean
+}
+
+export interface FmeaReferencePayload {
+  sourceRowId: string
+  linkType: FmeaLinkType
+  items: Array<{
+    targetKind: FmeaTargetKind
+    targetRowId?: string | null
+    targetStructureId?: string | null
+    targetDescription?: string | null
+    targetSeverity?: number | null
+  }>
+}
+
 export interface FmeaCanvas {
   header: FmeaHeader
   structures: FmeaStructure[]
   rows: FmeaRow[]
+  references: FmeaReference[]
   apSummary: Record<string, number>
 }
 
@@ -675,6 +733,13 @@ export const fmeaApi = {
     post<string>('/fmea/analysis-nodes', body),
   updateAnalysisNode: (id: string, body: FmeaAnalysisNodePayload) =>
     put<void>(`/fmea/analysis-nodes/${id}`, body),
+  referenceCandidates: (projectId: string, type: 'DFMEA' | 'PFMEA', sourceRowId: string, scope: string) =>
+    get<FmeaReferenceCandidate[]>('/fmea/references/candidates', {
+      params: { projectId, type, sourceRowId, scope },
+    }),
+  createReferences: (projectId: string, type: 'DFMEA' | 'PFMEA', body: FmeaReferencePayload) =>
+    post<FmeaReference[]>(`/fmea/references?projectId=${projectId}&type=${type}`, body),
+  deleteReference: (id: string) => del<void>(`/fmea/references/${id}`),
   createRow: (projectId: string, type: string, body: FmeaRowPayload) =>
     post<string>(`/fmea/rows?projectId=${projectId}&type=${type}`, body),
   updateRow: (id: string, body: FmeaRowPayload) => put<string>(`/fmea/rows/${id}`, body),

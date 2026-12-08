@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FmeaAiInlineResult, FmeaAiLayer } from '@/api/fmea'
-import type { FmeaRow, FmeaStructure } from '@/api/quality'
+import type { FmeaReference, FmeaRow, FmeaStructure } from '@/api/quality'
 import FmeaAiMenu from '@/components/FmeaAiMenu.vue'
 import FmeaRadialMenu from '@/components/FmeaRadialMenu.vue'
 import {
@@ -21,6 +21,7 @@ import { token } from '@/utils/cssVar'
 const props = withDefaults(defineProps<{
   structures: FmeaStructure[]
   rows: FmeaRow[]
+  references?: FmeaReference[]
   selectedId: string | null
   rootLabel?: string | null
   readonly?: boolean
@@ -30,6 +31,7 @@ const props = withDefaults(defineProps<{
   aiBusy?: { active: boolean; layer: FmeaAiLayer | null; nodeId?: string | null } | null
   aiHighlight?: FmeaAiHighlight | null
 }>(), {
+  references: () => [],
   readonly: false,
   rootLabel: null,
   showFailures: true,
@@ -62,11 +64,17 @@ const emit = defineEmits<{
   }]
   'add-child': [node: FmeaStructure]
   'add-row': [node: FmeaStructure]
+  'link-cause': [payload: { structureId: string; sourceRowId: string; label: string }]
+  'link-effect': [payload: { structureId: string; sourceRowId: string; label: string }]
+  'focus-reference': [payload: { structureId: string; rowId?: string; targetKind?: string }]
+  'delete-reference': [linkId: string]
 }>()
 
 type NodeKind = FmeaRadialNodeKind
 type NodeSide = 'left' | 'right' | 'root'
 type AnalysisKind = 'failureMode' | 'failureEffect' | 'failureCause' | 'preventionControl' | 'detectionControl'
+type StructureLevel = 1 | 2 | 3
+type FailureRole = 'processFailure' | 'elementFailure' | 'legacy'
 
 interface CanvasNode {
   id: string
@@ -77,13 +85,26 @@ interface CanvasNode {
   detailLines: string[]
   width: number
   height: number
+  lineHeight?: number
   structureId: string
   rowId?: string
   nodeType?: string
+  structureLevel?: StructureLevel
+  failureRole?: FailureRole
+  workElementCategory?: string
+  reference?: boolean
+  manual?: boolean
+  referenceLinkId?: string
+  sourceStructureId?: string
+  sourceRowId?: string
+  sourceTargetKind?: 'ELEMENT_FAILURE' | 'STEP_FAILURE' | 'EXTERNAL_FE'
+  auxLabel?: string
   ap?: string
   badge?: string
   root?: boolean
   hasChildren: boolean
+  analysisChildren?: CanvasNode[]
+  structureChildren?: CanvasNode[]
   children: CanvasNode[]
   parentId: string | null
 }
@@ -102,6 +123,7 @@ interface CanvasEdge {
   color: string
   targetKind: NodeKind
   targetId: string
+  dashed?: boolean
 }
 
 interface ContextMenuState {
@@ -116,6 +138,10 @@ interface CanvasNodeEvent {
   structureId: string
   rowId?: string
   label: string
+  nodeType?: string
+  failureRole?: FailureRole
+  referenceLinkId?: string
+  reference?: boolean
 }
 
 interface CanvasAddEvent {
@@ -123,6 +149,8 @@ interface CanvasAddEvent {
   structureId: string
   sourceRowId?: string
   label?: string
+  parentKind?: NodeKind
+  parentRole?: FailureRole
 }
 
 const canvasHost = ref<HTMLDivElement>()
@@ -203,11 +231,21 @@ function wrapText(
     }
   }
   if (current) lines.push(current)
-  const consumed = lines.join('').length
-  if (consumed < [...text].length && lines.length) {
-    lines[lines.length - 1] = `${lines[lines.length - 1].replace(/…$/, '')}…`
+  // 收尾标点不能单独起一行：`检验环境（照明、洁净、温湿度）` 的 `）` 会孤立换行。
+  const closing = new Set([')', '）', ',', '，', '、', ';', '；', ']', '】'])
+  for (let index = 1; index < lines.length; index++) {
+    while (lines[index] && closing.has([...lines[index]][0])) {
+      const chars = [...lines[index]]
+      lines[index - 1] += chars.shift()
+      lines[index] = chars.join('')
+    }
   }
-  return lines.slice(0, maxLines)
+  const cleaned = lines.filter((line) => line.length > 0)
+  const consumed = cleaned.join('').length
+  if (consumed < [...text].length && cleaned.length) {
+    cleaned[cleaned.length - 1] = `${cleaned[cleaned.length - 1].replace(/…$/, '')}…`
+  }
+  return cleaned.slice(0, maxLines)
 }
 
 function groupedRows(rows: FmeaRow[], keyOf: (row: FmeaRow) => string | null): Array<{ key: string; rows: FmeaRow[] }> {
@@ -244,12 +282,15 @@ function infoNode(
     detailLines: [],
     width,
     height: Math.max(30, lines.length * 18 + 8),
+    lineHeight: 18,
     structureId,
     rowId,
     nodeType: kind,
     ap,
     badge,
     hasChildren: children.length > 0,
+    analysisChildren: children,
+    structureChildren: [],
     children,
     parentId,
   }
@@ -439,11 +480,407 @@ function makeStructure(node: FmeaStructure, parentId: string | null, root = fals
   }
 }
 
+/* ------------------------------------------------- PFMEA 二维结构 / 分析链 */
+
+const referenceByFm = computed(() => {
+  const map = new Map<string, FmeaReference[]>()
+  ;(props.references ?? []).forEach((reference) => {
+    if (!reference.sourceStructureId) return
+    const key = `${reference.sourceStructureId}|${normalizeText(reference.sourceFmDesc)}`
+    const list = map.get(key) ?? []
+    list.push(reference)
+    map.set(key, list)
+  })
+  return map
+})
+
+function normalizeText(value: string | null | undefined): string {
+  return (value ?? '').replace(/\s+/g, '').toLowerCase()
+}
+
+function structureLevelOf(node: FmeaStructure, depth: number): StructureLevel {
+  if (node.nodeType === '过程项') return 1
+  if (node.nodeType === '过程步骤') return 2
+  if (node.nodeType === '工作要素') return 3
+  return Math.min(3, Math.max(1, depth)) as StructureLevel
+}
+
+function elementLabel(node: FmeaStructure): string {
+  const name = node.name?.trim() || '未命名要素'
+  const category = node.workElementCategory?.trim()
+  if (!category || /^[人机料法环][:：]/.test(name)) return name
+  return `${category}:${name}`
+}
+
+function structureFont(level: StructureLevel): string {
+  return `${level === 1 ? 15 : 13}px "Microsoft YaHei", "PingFang SC", sans-serif`
+}
+
+function structureWidth(level: StructureLevel, label: string): number {
+  const min = level === 1 ? 220 : 150
+  const max = level === 1 ? 360 : 300
+  return Math.max(min, Math.min(max, Math.ceil(measureTextWidth(label, structureFont(level))) + 36))
+}
+
+function groupNonEmpty(rows: FmeaRow[], pick: (row: FmeaRow) => string | null | undefined) {
+  const map = new Map<string, FmeaRow[]>()
+  rows.forEach((row) => {
+    const value = pick(row)?.trim()
+    if (!value) return
+    const list = map.get(value) ?? []
+    list.push(row)
+    map.set(value, list)
+  })
+  return [...map.entries()].map(([key, items]) => ({ key, rows: items }))
+}
+
+function rollupAp(rows: FmeaRow[]): string | undefined {
+  if (rows.some((row) => row.ap === 'H')) return 'H'
+  if (rows.some((row) => row.ap === 'M')) return 'M'
+  return rows[0]?.ap || undefined
+}
+
+function maxScore(rows: FmeaRow[], pick: (row: FmeaRow) => number | null | undefined): number | null {
+  let value: number | null = null
+  rows.forEach((row) => {
+    const current = pick(row)
+    if (typeof current === 'number') {
+      value = value == null ? current : Math.max(value, current)
+    }
+  })
+  return value
+}
+
+function ownControls(rows: FmeaRow[], parentId: string, structureId: string): CanvasNode[] {
+  const result: CanvasNode[] = []
+  groupNonEmpty(rows, (row) => row.pcDesc).forEach((group, index) => {
+    result.push(infoNode(
+      `${parentId}:pc:${index}`,
+      'preventionControl',
+      'PC',
+      `${group.key}${group.rows[0]?.occurrence ? ` (O:${group.rows[0].occurrence})` : ''}`,
+      parentId,
+      structureId,
+      group.rows[0]?.id,
+      [],
+      group.rows[0]?.ap,
+    ))
+  })
+  groupNonEmpty(rows, (row) => row.dcDesc).forEach((group, index) => {
+    result.push(infoNode(
+      `${parentId}:dc:${index}`,
+      'detectionControl',
+      'DC',
+      `${group.key}${group.rows[0]?.detection ? ` (D:${group.rows[0].detection})` : ''}`,
+      parentId,
+      structureId,
+      group.rows[0]?.id,
+      [],
+      group.rows[0]?.ap,
+    ))
+  })
+  return result
+}
+
+function manualCauseNode(
+  fcKey: string,
+  rows: FmeaRow[],
+  parentId: string,
+  structureId: string,
+  index: number,
+): CanvasNode {
+  const sample = rows[0]
+  const id = `${parentId}:fc:${index}`
+  return infoNode(
+    id,
+    'failureCause',
+    'FC',
+    `${fcKey} (O:${sample?.occurrence ?? '—'},D:${sample?.detection ?? '—'}) · 手工`,
+    parentId,
+    structureId,
+    sample?.id,
+    ownControls(rows, id, structureId),
+    rollupAp(rows),
+  )
+}
+
+function referenceCauseNode(reference: FmeaReference, parentId: string, structureId: string): CanvasNode {
+  const origin = reference.targetKind === 'ELEMENT_FAILURE'
+    ? reference.targetStructureName
+    : reference.targetStepName || reference.targetStructureName
+  const resolved = reference.resolved && reference.targetDesc
+  const label = resolved
+    ? `${origin ?? '来源'}：${reference.targetDesc} (O:${reference.occurrence ?? '—'},D:${reference.detection ?? '—'})`
+    : '来源已删除'
+  const id = `ref:fc:${reference.id}`
+  const controls: CanvasNode[] = [
+    ...reference.pcDescs.map((desc, index) => infoNode(
+      `${id}:pc:${index}`, 'preventionControl', 'PC', `${desc} (继承)`, id, structureId,
+      undefined, [], undefined,
+    )),
+    ...reference.dcDescs.map((desc, index) => infoNode(
+      `${id}:dc:${index}`, 'detectionControl', 'DC', `${desc} (继承)`, id, structureId,
+      undefined, [], undefined,
+    )),
+  ]
+  controls.forEach((child) => {
+    child.reference = true
+    child.referenceLinkId = reference.id
+    child.sourceStructureId = reference.targetStructureId ?? undefined
+    child.sourceRowId = reference.targetRowId ?? undefined
+    child.sourceTargetKind = reference.targetKind
+  })
+  return {
+    ...infoNode(id, 'failureCause', 'FC', label, parentId, structureId, undefined, controls),
+    reference: true,
+    referenceLinkId: reference.id,
+    sourceStructureId: reference.targetStructureId ?? undefined,
+    sourceRowId: reference.targetRowId ?? undefined,
+    sourceTargetKind: reference.targetKind,
+  }
+}
+
+function referenceEffectNode(reference: FmeaReference, parentId: string, structureId: string): CanvasNode {
+  const resolved = reference.resolved && reference.targetDesc
+  const label = resolved
+    ? `${reference.targetDesc} (S:${reference.severity ?? '—'})`
+    : '来源已删除'
+  return {
+    ...infoNode(`ref:fe:${reference.id}`, 'failureEffect', 'FE', label, parentId, structureId),
+    reference: true,
+    referenceLinkId: reference.id,
+    sourceStructureId: reference.targetStructureId ?? undefined,
+    sourceRowId: reference.targetRowId ?? undefined,
+    sourceTargetKind: reference.targetKind,
+  }
+}
+
+function processFailureNode(
+  structureId: string,
+  fmKey: string,
+  rows: FmeaRow[],
+  parentId: string,
+): CanvasNode {
+  const anchor = rows[0]
+  const id = `fm:${structureId}:${anchor.id}`
+  const children: CanvasNode[] = []
+  groupNonEmpty(rows, (row) => row.feDesc).forEach((group, index) => {
+    const sample = group.rows[0]
+    children.push(infoNode(
+      `${id}:fe:${index}`,
+      'failureEffect',
+      'FE',
+      `${group.key}${sample?.severity ? ` (S:${sample.severity})` : ''}`,
+      id,
+      structureId,
+      sample?.id,
+      [],
+      sample?.ap,
+    ))
+  })
+  groupNonEmpty(rows, (row) => row.fcDesc).forEach((group, index) => {
+    children.push(manualCauseNode(group.key, group.rows, id, structureId, index))
+  })
+  const references = referenceByFm.value.get(`${structureId}|${normalizeText(fmKey)}`) ?? []
+  references.forEach((reference) => {
+    if (reference.linkType === 'CAUSE') {
+      children.push(referenceCauseNode(reference, id, structureId))
+    } else {
+      children.push(referenceEffectNode(reference, id, structureId))
+    }
+  })
+  return {
+    ...infoNode(id, 'failureMode', 'FM', fmKey, parentId, structureId,
+      anchor.id, children, rollupAp(rows)),
+    failureRole: 'processFailure',
+  }
+}
+
+function elementFailureNode(
+  structureId: string,
+  fmKey: string,
+  rows: FmeaRow[],
+  parentId: string,
+): CanvasNode {
+  const anchor = rows[0]
+  const id = `ef:${structureId}:${anchor.id}`
+  const ownCauses = groupNonEmpty(rows, (row) => row.fcDesc)
+  const children = ownCauses.length
+    ? ownCauses.map((group, index) => manualCauseNode(group.key, group.rows, id, structureId, index))
+    : ownControls(rows, id, structureId)
+  return {
+    ...infoNode(
+      id,
+      'failureMode',
+      '',
+      `${fmKey} (O:${maxScore(rows, (row) => row.occurrence) ?? '—'},`
+      + `D:${maxScore(rows, (row) => row.detection) ?? '—'})`,
+      parentId,
+      structureId,
+      anchor.id,
+      children,
+      rollupAp(rows),
+    ),
+    auxLabel: '要素失效',
+    failureRole: 'elementFailure',
+  }
+}
+
+function makePfmeaFailures(
+  structureId: string,
+  rows: FmeaRow[],
+  parentId: string,
+  level: StructureLevel,
+): CanvasNode[] {
+  if (!props.showFailures) return []
+  const result: CanvasNode[] = []
+  const withMode = rows.filter((row) => row.fmDesc?.trim())
+  groupNonEmpty(withMode, (row) => row.fmDesc).forEach((group) => {
+    result.push(level === 3
+      ? elementFailureNode(structureId, group.key, group.rows, parentId)
+      : processFailureNode(structureId, group.key, group.rows, parentId))
+  })
+  if (level === 3) {
+    // 旧数据：只有手工 FC、没有 FM 的行也保留，直接挂在要素下。
+    const onlyCause = rows.filter((row) => !row.fmDesc?.trim() && row.fcDesc?.trim())
+    groupNonEmpty(onlyCause, (row) => row.fcDesc).forEach((group, index) => {
+      result.push(manualCauseNode(group.key, group.rows, parentId, structureId, index))
+    })
+  }
+  return result
+}
+
+function makePfmeaFunction(
+  node: FmeaStructure,
+  rows: FmeaRow[],
+  parentId: string,
+  level: StructureLevel,
+): CanvasNode | null {
+  // 没有功能/特性时，失效直接挂在结构节点正下方；不再伪造「功能未填写/特性未填写」两层。
+  const hasData = Boolean(node.functionDesc || node.requirement || node.characteristics?.length)
+  if (!hasData) return null
+  const label = node.functionDesc || '功能未填写'
+  const font = '12px "Microsoft YaHei", "PingFang SC", sans-serif'
+  const id = `function:${node.id}`
+  const lines = wrapText(label, 380, font, 4)
+  const characteristics: CanvasNode[] = node.characteristics?.length
+    ? node.characteristics.map((item) => ({
+      id: `characteristic:${item.id}`,
+      kind: 'characteristic' as const,
+      label: item.description,
+      lines: wrapText(item.description, 380, font, 4),
+      detail: item.technicalRequirement || item.category || '',
+      detailLines: [],
+      width: 380,
+      height: Math.max(30, wrapText(item.description, 380, font, 4).length * 18 + 8),
+      lineHeight: 18,
+      structureId: node.id,
+      nodeType: item.category || '特性',
+      hasChildren: false,
+      analysisChildren: [],
+      structureChildren: [],
+      children: [],
+      parentId: id,
+    }))
+    : [{
+      id: `${id}:characteristic`,
+      kind: 'characteristic' as const,
+      label: node.requirement || '特性 / 要求未填写',
+      lines: wrapText(node.requirement || '特性 / 要求未填写', 380, font, 4),
+      detail: '',
+      detailLines: [],
+      width: 380,
+      height: Math.max(30, wrapText(node.requirement || '特性 / 要求未填写', 380, font, 4).length * 18 + 8),
+      lineHeight: 18,
+      structureId: node.id,
+      nodeType: '特性 / 要求',
+      hasChildren: false,
+      analysisChildren: [],
+      structureChildren: [],
+      children: [],
+      parentId: id,
+    }]
+  const first = characteristics[0]
+  if (first) {
+    const failures = makePfmeaFailures(node.id, rows, first.id, level)
+    first.children = failures
+    first.analysisChildren = failures
+    first.hasChildren = failures.length > 0
+  }
+  return {
+    id,
+    kind: 'function',
+    label,
+    lines,
+    detail: node.nodeType,
+    detailLines: [],
+    width: 380,
+    height: Math.max(32, lines.length * 18 + 12),
+    lineHeight: 18,
+    structureId: node.id,
+    nodeType: node.nodeType,
+    hasChildren: characteristics.length > 0,
+    analysisChildren: characteristics,
+    structureChildren: [],
+    children: characteristics,
+    parentId,
+  }
+}
+
+function makePfmeaStructure(node: FmeaStructure, parentId: string | null, depth: number): CanvasNode {
+  const level = structureLevelOf(node, depth)
+  const id = `structure:${node.id}`
+  const label = level === 3 ? elementLabel(node) : (node.name?.trim() || '未命名结构')
+  const font = structureFont(level)
+  const width = structureWidth(level, label)
+  const lines = wrapText(label, width - 28, font, level === 1 ? 2 : 3)
+  const rows = props.rows.filter((row) => row.structureId === node.id)
+  const fn = makePfmeaFunction(node, rows, id, level)
+  const analysisChildren = fn ? [fn] : makePfmeaFailures(node.id, rows, id, level)
+  const structureChildren = (node.children ?? []).map((child) => makePfmeaStructure(child, id, depth + 1))
+  const children = [...analysisChildren, ...structureChildren]
+  return {
+    id,
+    kind: 'structure',
+    label,
+    lines,
+    detail: node.nodeType,
+    detailLines: [],
+    width,
+    height: Math.max(level === 1 ? 39 : 34, lines.length * 18 + 12),
+    lineHeight: 18,
+    structureId: node.id,
+    nodeType: node.nodeType,
+    structureLevel: level,
+    workElementCategory: node.workElementCategory ?? undefined,
+    root: level === 1 && parentId === null,
+    hasChildren: children.length > 0,
+    analysisChildren,
+    structureChildren,
+    children,
+    parentId,
+  }
+}
+
 const forest = computed(() =>
-  props.structures.map((node, index) => makeStructure(node, null, index === 0)))
+  props.structures.map((node, index) => props.fmeaType === 'PFMEA'
+    ? makePfmeaStructure(node, null, index === 0 ? 1 : 1)
+    : makeStructure(node, null, index === 0)))
 
 function pruneCollapsed(node: CanvasNode): CanvasNode {
   const collapsed = collapsedIds.value.has(node.id)
+  if (node.analysisChildren || node.structureChildren) {
+    const analysisChildren = collapsed ? [] : (node.analysisChildren ?? []).map(pruneCollapsed)
+    const structureChildren = collapsed ? [] : (node.structureChildren ?? []).map(pruneCollapsed)
+    const children = [...analysisChildren, ...structureChildren]
+    return {
+      ...node,
+      analysisChildren,
+      structureChildren,
+      children,
+      hasChildren: children.length > 0,
+    }
+  }
   return {
     ...node,
     children: collapsed ? [] : node.children.map(pruneCollapsed),
@@ -501,7 +938,8 @@ function shiftPath(path: string, dx: number, dy: number): string {
 }
 
 function firstLineCenterY(node: CanvasNode, y = 0): number {
-  return y + node.height / 2 - ((node.lines.length - 1) * 18) / 2
+  const lineHeight = node.lineHeight ?? 18
+  return y + node.height / 2 - ((node.lines.length - 1) * lineHeight) / 2
 }
 
 function addPositioned(
@@ -670,7 +1108,191 @@ function buildFocusedLayout(focusRaw: CanvasNode): LayoutBag {
   return bag
 }
 
+/* --------------------------------------------- PFMEA 二维布局（横结构 / 纵分析） */
+
+interface BandMetrics {
+  ownHeight: number
+  analysisHeight: number
+  childrenHeight: number
+  bandHeight: number
+}
+
+const bandMetrics = new WeakMap<CanvasNode, BandMetrics>()
+const analysisHeights = new WeakMap<CanvasNode, number>()
+
+function analysisTreeHeight(node: CanvasNode): number {
+  const cached = analysisHeights.get(node)
+  if (cached != null) return cached
+  const children = node.analysisChildren ?? []
+  let total = node.height
+  if (children.length) {
+    total += 28
+    children.forEach((child, index) => {
+      total += analysisTreeHeight(child) + (index ? 20 : 0)
+    })
+  }
+  analysisHeights.set(node, total)
+  return total
+}
+
+function measureStructureBand(node: CanvasNode): BandMetrics {
+  const cached = bandMetrics.get(node)
+  if (cached) return cached
+  const analysisChildren = node.analysisChildren ?? []
+  const analysisHeight = analysisChildren.reduce(
+    (sum, child, index) => sum + analysisTreeHeight(child) + (index ? 20 : 0), 0)
+  const ownHeight = node.height + (analysisHeight ? 28 + analysisHeight : 0)
+  let childrenHeight = 0
+  ;(node.structureChildren ?? []).forEach((child, index) => {
+    childrenHeight += measureStructureBand(child).bandHeight + (index ? 40 : 0)
+  })
+  const metrics = {
+    ownHeight,
+    analysisHeight,
+    childrenHeight,
+    bandHeight: Math.max(ownHeight, childrenHeight),
+  }
+  bandMetrics.set(node, metrics)
+  return metrics
+}
+
+function analysisExtent(children: CanvasNode[], depth: number): number {
+  let width = 0
+  children.forEach((child) => {
+    width = Math.max(width, 18 + depth * 22 + child.width)
+    width = Math.max(width, analysisExtent(child.analysisChildren ?? [], depth + 1))
+  })
+  return width
+}
+
+function structureExtent(node: CanvasNode): number {
+  return Math.max(node.width, analysisExtent(node.analysisChildren ?? [], 1))
+}
+
+function computeStructureColumns(forest: CanvasNode[]): Record<number, number> {
+  const extentByDepth: Record<number, number> = {}
+  const walk = (nodes: CanvasNode[], depth: number) => {
+    nodes.forEach((node) => {
+      extentByDepth[depth] = Math.max(extentByDepth[depth] ?? 0, structureExtent(node))
+      walk(node.structureChildren ?? [], depth + 1)
+    })
+  }
+  walk(forest, 1)
+  const colX: Record<number, number> = { 1: 0 }
+  for (let depth = 2; depth <= 5; depth++) {
+    colX[depth] = colX[depth - 1] + (extentByDepth[depth - 1] ?? 0) + 96
+  }
+  return colX
+}
+
+function placeAnalysisTree(
+  node: CanvasNode,
+  x: number,
+  y: number,
+  bag: LayoutBag,
+): PositionedNode {
+  const positioned = addPositioned(bag, node, x, y, 'right')
+  const children = node.analysisChildren ?? []
+  if (!children.length) return positioned
+  const trunkX = x + 18
+  let cursor = y + node.height + 28
+  children.forEach((child) => {
+    const childNode = placeAnalysisTree(child, trunkX + 22, cursor, bag)
+    bag.edges.push({
+      id: `${node.id}->${child.id}`,
+      path: `M ${trunkX} ${y + node.height} V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
+      color: edgeColor(child.kind),
+      targetKind: child.kind,
+      targetId: child.id,
+      dashed: Boolean(child.reference),
+    })
+    cursor += analysisTreeHeight(child) + 20
+  })
+  return positioned
+}
+
+function placeStructureBand(
+  node: CanvasNode,
+  x: number,
+  y: number,
+  depth: number,
+  bag: LayoutBag,
+  colX: Record<number, number>,
+): PositionedNode {
+  const positioned = addPositioned(bag, node, x, y, 'right')
+  const analysisChildren = node.analysisChildren ?? []
+  if (analysisChildren.length) {
+    const trunkX = x + 18
+    let cursor = y + node.height + 28
+    analysisChildren.forEach((child) => {
+      const childNode = placeAnalysisTree(child, trunkX + 22, cursor, bag)
+      bag.edges.push({
+        id: `${node.id}->${child.id}`,
+        path: `M ${trunkX} ${y + node.height} V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
+        color: edgeColor(child.kind),
+        targetKind: child.kind,
+        targetId: child.id,
+        dashed: Boolean(child.reference),
+      })
+      cursor += analysisTreeHeight(child) + 20
+    })
+  }
+
+  const structureChildren = node.structureChildren ?? []
+  const childX = colX[depth + 1]
+  if (structureChildren.length && childX != null) {
+    const busX = childX - 48
+    // 下级结构与父结构顶部对齐：4M 要素应紧贴对应工序右侧，而不是被父级分析链推到很下面。
+    const offset = 0
+    let cursor = y + offset
+    structureChildren.forEach((child) => {
+      const childNode = placeStructureBand(child, childX, cursor, depth + 1, bag, colX)
+      bag.edges.push({
+        id: `${node.id}=>${child.id}`,
+        path: `M ${x + node.width} ${firstLineCenterY(node, y)} H ${busX}`
+          + ` V ${firstLineCenterY(childNode, childNode.y)} H ${childNode.x}`,
+        color: edgeColor('structure'),
+        targetKind: 'structure',
+        targetId: child.id,
+      })
+      cursor += measureStructureBand(child).bandHeight + 40
+    })
+  }
+  return positioned
+}
+
+const pfmeaLayout = computed<LayoutBag>(() => {
+  const bag: LayoutBag = { nodes: [], edges: [] }
+  const roots = visibleForest.value
+  if (!roots.length) return bag
+  const colX = computeStructureColumns(roots)
+  let y = 0
+  roots.forEach((root) => {
+    measureStructureBand(root)
+    placeStructureBand(root, colX[1] ?? 0, y, 1, bag, colX)
+    y += measureStructureBand(root).bandHeight + 64
+  })
+  if (!bag.nodes.length) return bag
+  const minX = Math.min(...bag.nodes.map((node) => node.x)) - 52
+  const minY = Math.min(...bag.nodes.map((node) => node.y)) - 46
+  const shiftX = 52 - minX
+  const shiftY = 46 - minY
+  bag.nodes.forEach((node) => {
+    node.x += shiftX
+    node.y += shiftY
+    node.centerX += shiftX
+    node.centerY += shiftY
+  })
+  bag.edges.forEach((edge) => {
+    edge.path = shiftPath(edge.path, shiftX, shiftY)
+  })
+  return bag
+})
+
 const layout = computed<LayoutBag>(() => {
+  if (props.fmeaType === 'PFMEA' && !focusedNodeId.value) {
+    return pfmeaLayout.value
+  }
   const bag: LayoutBag = { nodes: [], edges: [] }
   const focusRaw = fullFocusedNode.value
   if (!focusRaw) return bag
@@ -892,7 +1514,9 @@ function exitFocus() {
 
 function initializeView() {
   if (initialViewApplied || !positionedNodes.value.length) return
-  resetView()
+  // 二维结构树横向更宽，首次进入先整体适应画布，避免只看到过程项一角。
+  if (props.fmeaType === 'PFMEA') fit()
+  else resetView()
   initialViewApplied = true
 }
 
@@ -994,6 +1618,10 @@ function canvasNodeEvent(node: CanvasNode): CanvasNodeEvent {
     structureId: node.structureId,
     rowId: node.rowId,
     label: node.label,
+    nodeType: node.nodeType,
+    failureRole: node.failureRole,
+    referenceLinkId: node.referenceLinkId,
+    reference: node.reference,
   }
 }
 
@@ -1007,7 +1635,9 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
   if (action === 'edit') {
     onNodeDoubleClick(node)
   } else if (action === 'delete') {
-    if (node.kind === 'function' || node.kind === 'characteristic') {
+    if (node.reference && node.referenceLinkId) {
+      emit('delete-reference', node.referenceLinkId)
+    } else if (node.kind === 'function' || node.kind === 'characteristic') {
       emit('delete-canvas-node', canvasNodeEvent(node))
     } else if (node.rowId) emit('delete-row', node.rowId)
     else if (node.kind === 'structure') emit('delete-node', node.structureId)
@@ -1028,23 +1658,69 @@ function executeNodeAction(action: RadialAction, node: PositionedNode) {
   } else if (action === 'failure') {
     emit('add-node', { kind: 'failureMode', structureId: node.structureId })
   } else if (action === 'cause') {
-    if (node.kind === 'failureCause' && node.rowId) emit('edit-node', canvasNodeEvent(node))
-    else emit('add-node', {
-      kind: 'failureCause',
-      structureId: node.structureId,
-      sourceRowId: node.rowId,
-    })
+    if (node.reference) {
+      if (node.sourceStructureId) {
+        emit('focus-reference', {
+          structureId: node.sourceStructureId,
+          rowId: node.sourceRowId,
+          targetKind: node.sourceTargetKind,
+        })
+      }
+    } else if (node.kind === 'failureMode' && node.failureRole === 'processFailure' && node.rowId) {
+      emit('link-cause', { structureId: node.structureId, sourceRowId: node.rowId, label: node.label })
+    } else if (node.kind === 'failureCause' && node.rowId) {
+      emit('edit-node', canvasNodeEvent(node))
+    } else {
+      emit('add-node', {
+        kind: 'failureCause',
+        structureId: node.structureId,
+        sourceRowId: node.rowId,
+        parentKind: node.kind,
+        parentRole: node.failureRole,
+      })
+    }
   } else if (action === 'effect') {
-    if (node.kind === 'failureEffect' && node.rowId) emit('edit-node', canvasNodeEvent(node))
-    else emit('add-node', {
-      kind: 'failureEffect',
-      structureId: node.structureId,
-      sourceRowId: node.rowId,
-    })
+    if (node.reference) {
+      if (node.sourceStructureId) {
+        emit('focus-reference', {
+          structureId: node.sourceStructureId,
+          rowId: node.sourceRowId,
+          targetKind: node.sourceTargetKind,
+        })
+      }
+    } else if (node.kind === 'failureMode' && node.failureRole === 'processFailure' && node.rowId) {
+      emit('link-effect', { structureId: node.structureId, sourceRowId: node.rowId, label: node.label })
+    } else if (node.kind === 'failureEffect' && node.rowId) {
+      emit('edit-node', canvasNodeEvent(node))
+    } else {
+      emit('add-node', {
+        kind: 'failureEffect',
+        structureId: node.structureId,
+        sourceRowId: node.rowId,
+        parentKind: node.kind,
+        parentRole: node.failureRole,
+      })
+    }
   } else if (action === 'measure') {
     const kind = node.kind === 'detectionControl' ? 'detectionControl' : 'preventionControl'
+    if (node.reference) {
+      if (node.sourceStructureId) {
+        emit('focus-reference', {
+          structureId: node.sourceStructureId,
+          rowId: node.sourceRowId,
+          targetKind: node.sourceTargetKind,
+        })
+      }
+      return
+    }
     if (node.rowId) emit('edit-node', { ...canvasNodeEvent(node), kind })
-    else emit('add-node', { kind, structureId: node.structureId })
+    else emit('add-node', {
+      kind,
+      structureId: node.structureId,
+      sourceRowId: node.rowId,
+      parentKind: node.kind,
+      parentRole: node.failureRole,
+    })
   } else if (action === 'function-network') {
     emit('show-network', 'function')
   } else if (action === 'failure-network') {
@@ -1076,6 +1752,8 @@ const aiMenuTarget = computed<FmeaAiMenuTarget | null>(() => {
     kind: node?.kind ?? 'structure',
     nodeType: node?.nodeType ?? structure?.nodeType ?? null,
     hasFunction: Boolean(structure?.functionDesc?.trim()),
+    structureNodeType: structure?.nodeType ?? null,
+    failureRole: node?.failureRole ?? null,
   }
 })
 
@@ -1409,6 +2087,16 @@ function onNodeClick(node: PositionedNode) {
 
 function onNodeDoubleClick(node: PositionedNode) {
   activeNodeId.value = node.id
+  if (node.reference) {
+    if (node.sourceStructureId) {
+      emit('focus-reference', {
+        structureId: node.sourceStructureId,
+        rowId: node.sourceRowId,
+        targetKind: node.sourceTargetKind,
+      })
+    }
+    return
+  }
   if (node.kind !== 'structure') {
     emit('edit-node', canvasNodeEvent(node))
     return
@@ -1422,6 +2110,12 @@ function nodeClass(node: PositionedNode) {
     'is-selected': node.id === activeNodeId.value,
     'is-focus': node.id === focusedNodeId.value,
     'is-failure-info': !['structure', 'function'].includes(node.kind),
+    'is-reference': Boolean(node.reference),
+    'is-manual': Boolean(node.manual),
+    'is-element-failure': node.failureRole === 'elementFailure',
+    'level-1': node.structureLevel === 1,
+    'level-2': node.structureLevel === 2,
+    'level-3': node.structureLevel === 3,
   }
 }
 
@@ -1442,12 +2136,14 @@ function collapseAll() {
 }
 
 function textStart(node: PositionedNode): number {
-  return node.badge ? 37 : 12
+  if (node.badge) return 37
+  if (node.auxLabel) return 62
+  return 12
 }
 
-function nodeAnchorX(node: PositionedNode): number {
-  if (node.root) return node.width
-  return node.side === 'left' ? node.width : 0
+function nodeAnchorX(_node: PositionedNode): number {
+  // 结构节点与分析节点统一把折叠圆点放在左侧，和节点文字垂直居中。
+  return -11
 }
 
 const minimap = computed(() => {
@@ -1523,7 +2219,7 @@ async function exportImage() {
     .selection-halo{fill:${token('--color-action-primary-soft')};stroke:${token('--color-node-structure')};stroke-width:1.5}
     .tree-node line{stroke:${token('--color-node-structure-edge')};stroke-width:1.3}
     .toggle-dot{fill:${surface};stroke:${token('--color-action-primary-border')};stroke-width:1.5}
-    .node-text{dominant-baseline:middle;font-size:12px;fill:${token('--color-text-secondary')}}
+    .node-text{dominant-baseline:central;font-size:12px;fill:${token('--color-text-secondary')}}
     .node-text.structure{fill:${token('--color-node-structure')};font-size:13px}
     .node-text.function{fill:${token('--color-node-function')}}.node-text.characteristic{fill:${token('--color-node-characteristic')}}
     .root-text{fill:${inverse};font-size:15px;font-weight:600}
@@ -1643,7 +2339,8 @@ defineExpose({
     >
       <g class="tree-content" :transform="canvasTransform">
         <g class="edges">
-          <path v-for="edge in edges" :key="edge.id" :d="edge.path" :stroke="edge.color" />
+          <path v-for="edge in edges" :key="edge.id" :d="edge.path" :stroke="edge.color"
+                :stroke-dasharray="edge.dashed ? '5 4' : undefined" />
         </g>
         <g
           v-for="node in positionedNodes"
@@ -1672,7 +2369,9 @@ defineExpose({
           <rect
             v-if="node.kind === 'structure'"
             class="structure-shape"
-            :class="{ root: node.root }"
+            :class="{ root: node.root, 'level-1': node.structureLevel === 1,
+                      'level-2': node.structureLevel === 2,
+                      'level-3': node.structureLevel === 3 }"
             :width="node.width"
             :height="node.height"
             rx="5"
@@ -1702,13 +2401,12 @@ defineExpose({
             :r="node.kind === 'structure' ? 6.5 : 5"
             @click.stop="toggleNode(node)"
           />
-          <line
+          <circle
             v-else
             class="leaf-mark"
-            :x1="nodeAnchorX(node) - 4"
-            :x2="nodeAnchorX(node) + 4"
-            :y1="firstLineCenterY(node)"
-            :y2="firstLineCenterY(node)"
+            :cx="nodeAnchorX(node)"
+            :cy="firstLineCenterY(node)"
+            r="3"
           />
           <line
             v-if="node.hasChildren"
@@ -1730,16 +2428,22 @@ defineExpose({
             <text class="badge-text" :class="node.kind" x="20.5" :y="firstLineCenterY(node) + 4"
                   text-anchor="middle">{{ node.badge }}</text>
           </template>
+          <template v-else-if="node.auxLabel">
+            <rect class="aux-badge" x="9" :y="firstLineCenterY(node) - 8"
+                  width="46" height="16" rx="3" />
+            <text class="aux-text" x="32" :y="firstLineCenterY(node) + 4"
+                  text-anchor="middle">{{ node.auxLabel }}</text>
+          </template>
           <text
             v-if="node.kind === 'structure' && node.root"
             class="node-text root-text"
             :class="{ 'focus-text': node.id === focusedNodeId }"
             :x="node.width / 2"
-            :y="firstLineCenterY(node) + 5"
+            :y="firstLineCenterY(node)"
             text-anchor="middle"
           >
             <tspan v-for="(line, index) in node.lines" :key="index"
-                   :x="node.width / 2" :dy="index === 0 ? 0 : 19">
+                   :x="node.width / 2" :dy="index === 0 ? 0 : (node.lineHeight ?? 18)">
               {{ line }}
             </tspan>
           </text>
@@ -1749,10 +2453,10 @@ defineExpose({
             :class="node.kind"
             :data-focus="node.id === focusedNodeId ? 'true' : undefined"
             :x="textStart(node)"
-            :y="firstLineCenterY(node) + 5"
+            :y="firstLineCenterY(node)"
           >
             <tspan v-for="(line, index) in node.lines" :key="index"
-                   :x="textStart(node)" :dy="index === 0 ? 0 : 18">
+                   :x="textStart(node)" :dy="index === 0 ? 0 : (node.lineHeight ?? 18)">
               {{ line }}
             </tspan>
           </text>
@@ -1882,11 +2586,47 @@ defineExpose({
   stroke: var(--color-node-structure-stroke);
   stroke-width: 1;
 
-  &.root {
+  &.root,
+  &.level-1 {
     fill: var(--color-node-structure-root);
     stroke: var(--color-node-structure-root-stroke);
     stroke-width: 1.4;
   }
+
+  &.level-2 {
+    fill: var(--color-action-primary);
+    stroke: var(--color-action-primary);
+    stroke-width: 1.2;
+  }
+
+  &.level-3 {
+    fill: var(--color-bg-surface);
+    stroke: var(--color-action-primary-border);
+    stroke-width: 1.4;
+  }
+}
+
+.tree-node.level-1 .node-text,
+.tree-node.level-2 .node-text {
+  fill: var(--color-text-inverse);
+}
+
+.tree-node.level-3 .node-text {
+  fill: var(--color-node-structure);
+  font-weight: 600;
+}
+
+.tree-node.is-reference .node-text {
+  font-style: italic;
+}
+
+.tree-node.is-reference .type-badge {
+  stroke-dasharray: 3 2;
+}
+
+.tree-node.is-element-failure .node-text {
+  fill: var(--color-node-failure-mode);
+  font-weight: 500;
 }
 
 .tree-node.is-selected .structure-shape:not(.root) {
@@ -1922,6 +2662,13 @@ defineExpose({
   stroke-width: 1.5;
 }
 
+.leaf-mark {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-node-structure-edge);
+  stroke-width: 1.3;
+  pointer-events: none;
+}
+
 .toggle-dot {
   fill: var(--color-bg-surface);
   stroke: var(--color-action-primary-border);
@@ -1943,7 +2690,9 @@ defineExpose({
 }
 
 .node-text {
-  dominant-baseline: middle;
+  /* central 按整个 em 框居中；middle 只对 x-height 居中，
+     中文字形比 x-height 高，看起来会偏低。 */
+  dominant-baseline: central;
   font-family: var(--font-family-sans);
   font-size: 12px;
   fill: var(--color-text-secondary);
@@ -2011,6 +2760,19 @@ defineExpose({
   &.failureCause { fill: var(--color-node-failure-cause); }
   &.preventionControl { fill: var(--color-node-prevention); }
   &.detectionControl { fill: var(--color-node-detection); }
+}
+
+.aux-badge {
+  fill: var(--color-status-danger-soft);
+  stroke: var(--color-status-danger-border);
+  stroke-width: 1;
+}
+
+.aux-text {
+  fill: var(--color-status-danger);
+  font-family: var(--font-family-sans);
+  font-size: 9px;
+  font-weight: 600;
 }
 
 .tree-legend {
