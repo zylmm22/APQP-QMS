@@ -21,9 +21,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *   <li>路由鉴权：除登录接口外，所有 /api/** 必须登录；且账号必须处于启用状态</li>
  * </ul>
  *
- * <p>每个请求都回查一次 {@code sys_user.status}：停用账号时 {@link com.apqp.system.service.SysUserService}
- * 会踢掉在线会话，但会话存储可能重启丢失，这里作为兜底，保证被停用的账号不能靠旧 token 继续使用
- * （否则停用只在下次登录时生效，最长可拖 24 小时）。</p>
+ * <p>每个请求都回查一次 {@code sys_user}（状态 + 改密标记）：停用账号时
+ * {@link com.apqp.system.service.SysUserService} 会踢掉在线会话，但会话存储可能重启丢失，
+ * 这里作为兜底，保证被停用的账号不能靠旧 token 继续使用（否则停用只在下次登录时生效，
+ * 最长可拖 24 小时）。两个标记一次查出，避免同一行查两遍。</p>
  */
 @Configuration
 @RequiredArgsConstructor
@@ -44,8 +45,27 @@ public class SaTokenConfigure implements WebMvcConfigurer {
                         return;
                     }
                     StpUtil.checkLogin();
-                    requireActiveUser();
-                    requirePasswordChanged();
+                    // 状态与改密标记一次查出，每个请求只查一行。
+                    SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                            .eq(SysUser::getId, StpUtil.getLoginIdAsLong())
+                            .select(SysUser::getId, SysUser::getStatus,
+                                    SysUser::getMustChangePassword));
+                    if (user == null || Integer.valueOf(0).equals(user.getStatus())) {
+                        StpUtil.logout();
+                        StpUtil.checkLogin();
+                    }
+                    if (user == null) {
+                        throw new BizException(401, "登录状态已失效");
+                    }
+                    if (!Integer.valueOf(1).equals(user.getMustChangePassword())) {
+                        return;
+                    }
+                    String path = SaHolder.getRequest().getRequestPath();
+                    if ("/api/auth/me".equals(path) || "/api/auth/password".equals(path)
+                            || "/api/auth/logout".equals(path)) {
+                        return;
+                    }
+                    throw new BizException(403, "请先修改初始密码");
                 }))
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/auth/login")
@@ -57,32 +77,4 @@ public class SaTokenConfigure implements WebMvcConfigurer {
                 .order(3);
     }
 
-    /** 登录态有效但账号已被停用/删除时，直接按未登录处理并清掉会话。 */
-    private void requireActiveUser() {
-        long userId = StpUtil.getLoginIdAsLong();
-        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
-                .eq(SysUser::getId, userId)
-                .select(SysUser::getId, SysUser::getStatus));
-        if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
-            StpUtil.logout();
-            StpUtil.checkLogin();
-        }
-    }
-
-    /** 初始/重置密码未修改前，只放行改密与退出所需的接口。 */
-    private void requirePasswordChanged() {
-        long userId = StpUtil.getLoginIdAsLong();
-        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
-                .eq(SysUser::getId, userId)
-                .select(SysUser::getId, SysUser::getMustChangePassword));
-        if (user == null || user.getMustChangePassword() == null || user.getMustChangePassword() != 1) {
-            return;
-        }
-        String path = SaHolder.getRequest().getRequestPath();
-        if (("/api/auth/me".equals(path) || "/api/auth/password".equals(path)
-                || "/api/auth/logout".equals(path))) {
-            return;
-        }
-        throw new BizException(403, "请先修改初始密码");
-    }
 }

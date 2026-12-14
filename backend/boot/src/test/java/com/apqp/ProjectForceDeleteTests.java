@@ -71,6 +71,17 @@ class ProjectForceDeleteTests {
             assertEquals(1, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM apqp_project WHERE id=1", Integer.class));
 
+            // 关联表按 fmea_id 挂载，没有 project_id；强删必须一并清掉。
+            jdbc.update("INSERT INTO fmea_row_link"
+                    + "(id,fmea_id,link_type,source_structure_id,source_row_id,source_fm_desc,"
+                    + "target_kind,target_structure_id,target_row_id,target_desc,seq,deleted) "
+                    + "VALUES(990001,1,'FAILURE',1002,3001,'测试失效','ELEMENT',1003,3002,"
+                    + "'测试后果',0,0)");
+            jdbc.update("INSERT INTO fmea_relation_link"
+                    + "(id,fmea_id,link_kind,source_type,source_id,target_type,target_id,"
+                    + "direction,seq,deleted) VALUES(990002,1,'FUNCTION','STRUCTURE',1001,"
+                    + "'STRUCTURE',1002,'DOWN',0,0)");
+
             ProjectForceDeleteService.Result result =
                     forceDelete.forceDelete(1L, "PRJ-RJ-001", "自动化测试");
             assertTrue(result.totalDeleted() > 0);
@@ -81,6 +92,10 @@ class ProjectForceDeleteTests {
             assertEquals(0, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM fmea_row WHERE fmea_id IN "
                             + "(SELECT id FROM fmea_header WHERE project_id=1)", Integer.class));
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM fmea_row_link WHERE id=990001", Integer.class));
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM fmea_relation_link WHERE id=990002", Integer.class));
             assertEquals(1, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM project_force_delete_audit WHERE project_id=1", Integer.class));
             assertTrue(jdbc.queryForObject(

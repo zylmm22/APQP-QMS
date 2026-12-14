@@ -1,6 +1,7 @@
 package com.apqp.tools.msa;
 
 import com.apqp.common.util.BigDecimals;
+import org.apache.commons.math3.distribution.FDistribution;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -132,11 +133,14 @@ public class GrrAnovaCalculator {
                 ? Math.min(99, new BigDecimal("1.41").multiply(pv).divide(grr, 0, RoundingMode.FLOOR).intValue())
                 : 0;
 
-        // 检验零件效应：F = MS零件 / MS误差，分母自由度是误差项的 po(t−1)。
-        // 之前传的是 (p−1)(o−1)(t−1)（交互项的自由度），F 与 df 不配对，p 值偏大或偏小，
-        // 不能用来判读零件效应显著性。检验交互项时才该用 (p−1)(o−1)。
-        BigDecimal fValue = msError.signum() > 0 ? divide(msParts, msError) : BigDecimal.ZERO;
-        BigDecimal pValue = fDistributionP(fValue, parts - 1, parts * operators * (trials - 1));
+        // 随机效应交叉设计：零件效应的检验分母是 MS交互（含交互方差），不是 MS误差。
+        // 若交互均方为 0（无交互），退回误差项，避免除零。
+        boolean useInteraction = msInter.signum() > 0;
+        BigDecimal fDenominator = useInteraction ? msInter : msError;
+        BigDecimal fValue = fDenominator.signum() > 0 ? divide(msParts, fDenominator) : BigDecimal.ZERO;
+        int fDf2 = useInteraction ? (parts - 1) * (operators - 1)
+                : parts * operators * (trials - 1);
+        BigDecimal pValue = fDistributionP(fValue, parts - 1, fDf2);
 
         List<String> warnings = new ArrayList<>();
         if (parts < 10) {
@@ -186,81 +190,15 @@ public class GrrAnovaCalculator {
     }
 
     /**
-     * F 分布的右尾概率近似（Abramowitz &amp; Stegun 26.6.2 的正则化不完全 Beta 函数）。
-     * P = I<sub>d2/(d2+d1F)</sub>(d2/2, d1/2)
+     * F 分布的右尾概率：P(F > f)。直接用 commons-math3，避免手写不完全 Beta 的精度问题。
+     * 包内可见，便于用已知临界值做单元测试。
      */
-    private BigDecimal fDistributionP(BigDecimal f, int df1, int df2) {
-        if (f.signum() <= 0) {
+    static BigDecimal fDistributionP(BigDecimal f, int df1, int df2) {
+        if (f.signum() <= 0 || df1 <= 0 || df2 <= 0) {
             return BigDecimal.ONE;
         }
-        double d1 = df1;
-        double d2 = df2;
-        double fv = f.doubleValue();
-        double x = d2 / (d2 + d1 * fv);
-        double p = regularizedIncompleteBeta(x, d2 / 2.0, d1 / 2.0);
-        return BigDecimal.valueOf(p).setScale(6, RoundingMode.HALF_UP);
-    }
-
-    private double regularizedIncompleteBeta(double x, double a, double b) {
-        if (x <= 0) {
-            return 0;
-        }
-        if (x >= 1) {
-            return 1;
-        }
-        double ln = logGamma(a + b) - logGamma(a) - logGamma(b)
-                + a * Math.log(x) + b * Math.log(1 - x);
-        double front = Math.exp(ln);
-        // 连分式（Lentz 法），在第 200 项或收敛时停止
-        double epsilon = 1e-12;
-        double tiny = 1e-30;
-        double f = 1;
-        double c = 1;
-        double d = 0;
-        for (int i = 0; i <= 200; i++) {
-            int m = i / 2;
-            double numerator;
-            if (i == 0) {
-                numerator = 1;
-            } else if (i % 2 == 0) {
-                numerator = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m));
-            } else {
-                numerator = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1));
-            }
-            d = 1 + numerator * d;
-            if (Math.abs(d) < tiny) {
-                d = tiny;
-            }
-            d = 1 / d;
-            c = 1 + numerator / c;
-            if (Math.abs(c) < tiny) {
-                c = tiny;
-            }
-            double delta = c * d;
-            f *= delta;
-            if (Math.abs(1 - delta) < epsilon) {
-                break;
-            }
-        }
-        double result = front * f / a;
-        return x < (a + 1) / (a + b + 2) ? result : 1 - result;
-    }
-
-    private double logGamma(double value) {
-        double[] coefficients = {
-                676.5203681218851, -1259.1392167224028, 771.32342877765313,
-                -176.61502916214059, 12.507343278686905, -0.13857109526572012,
-                9.9843695780195716e-6, 1.5056327351493116e-7};
-        if (value < 0.5) {
-            return Math.log(Math.PI / Math.sin(Math.PI * value)) - logGamma(1 - value);
-        }
-        double z = value - 1;
-        double sum = 0.99999999999980993;
-        for (int i = 0; i < coefficients.length; i++) {
-            sum += coefficients[i] / (z + i + 1);
-        }
-        double t = z + coefficients.length - 0.5;
-        return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(sum);
+        double p = 1.0 - new FDistribution(df1, df2).cumulativeProbability(f.doubleValue());
+        return BigDecimal.valueOf(Math.max(0, Math.min(1, p))).setScale(6, RoundingMode.HALF_UP);
     }
 
     private BigDecimal grandMean(GrrCalculator.Input input) {
