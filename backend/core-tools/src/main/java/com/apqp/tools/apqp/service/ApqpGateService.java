@@ -185,15 +185,20 @@ public class ApqpGateService {
             throw new BizException("只有「待审批」的交付物可以批准，当前状态：" + deliverable.getStatus());
         }
         // 显式 set：批准要同时清掉上一次退回的人和原因，updateById 会跳过 null。
+        // 条件更新：并发审批/退回时只有先到的能改，后到的按冲突返回。
         LocalDateTime now = LocalDateTime.now();
-        deliverableMapper.update(null, Wrappers.<ApqpDeliverable>lambdaUpdate()
+        int updated = deliverableMapper.update(null, Wrappers.<ApqpDeliverable>lambdaUpdate()
                 .eq(ApqpDeliverable::getId, deliverable.getId())
+                .eq(ApqpDeliverable::getStatus, "待审批")
                 .set(ApqpDeliverable::getStatus, "已批准")
                 .set(ApqpDeliverable::getApprovedBy, operator)
                 .set(ApqpDeliverable::getApprovedAt, now)
                 .set(ApqpDeliverable::getRejectedBy, null)
                 .set(ApqpDeliverable::getRejectedAt, null)
                 .set(ApqpDeliverable::getRejectReason, null));
+        if (updated == 0) {
+            throw new BizException(409, "交付物状态已被他人修改，请刷新后再操作");
+        }
     }
 
     @Transactional
@@ -209,14 +214,18 @@ public class ApqpGateService {
         }
         // 退回写 rejected_*，不再冒用 approved_*：否则报表会把「被退回」算成一次审批，
         // 审批人/审批时间也指向了退回操作。旧的审批记录一并清空。
-        deliverableMapper.update(null, Wrappers.<ApqpDeliverable>lambdaUpdate()
+        int updated = deliverableMapper.update(null, Wrappers.<ApqpDeliverable>lambdaUpdate()
                 .eq(ApqpDeliverable::getId, deliverable.getId())
+                .eq(ApqpDeliverable::getStatus, "待审批")
                 .set(ApqpDeliverable::getStatus, "已退回")
                 .set(ApqpDeliverable::getRejectReason, reason)
                 .set(ApqpDeliverable::getRejectedBy, operator)
                 .set(ApqpDeliverable::getRejectedAt, LocalDateTime.now())
                 .set(ApqpDeliverable::getApprovedBy, null)
                 .set(ApqpDeliverable::getApprovedAt, null));
+        if (updated == 0) {
+            throw new BizException(409, "交付物状态已被他人修改，请刷新后再操作");
+        }
     }
 
     /* ------------------------------------------------------- 门径 */

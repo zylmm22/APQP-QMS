@@ -683,6 +683,26 @@ class AuditFixesTests {
         assertTrue(error.getMessage().contains("平面图图元"));
     }
 
+    /** 审计：产品结构节点不能把自己设为上级，否则节点会从树里消失且无法删除。 */
+    @Test
+    void productNodeCannotBeItsOwnParent() {
+        long nodeId;
+        try (var ignored = as(OWNER)) {
+            nodeId = products.create(new ProductNodeSaveRequest(projectId, null, "系统", "AF-SELF",
+                    "自环节点", null, null, null, null, 0, null, null));
+        }
+        try (var ignored = as(OWNER)) {
+            BizException error = assertThrows(BizException.class, () -> products.update(nodeId,
+                    new ProductNodeSaveRequest(projectId, nodeId, "子系统", "AF-SELF",
+                            "自环节点", null, null, null, null, 0, null, null)));
+            assertTrue(error.getMessage().contains("下级节点"), error.getMessage());
+        }
+        // 失败更新已回滚；清理节点，避免影响同库的其他测试。
+        try (var ignored = as(OWNER)) {
+            products.delete(nodeId);
+        }
+    }
+
     private StepSaveRequest stepRequest(String stepNo, String name) {
         return new StepSaveRequest(stepNo, name, "加工", null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, "草稿", null);

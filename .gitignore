@@ -42,6 +42,8 @@ docs/
 .env.*
 !.env.example
 release/
+# 数据库备份绝不能进仓库（脚本已改写到用户目录，这里兜底）
+.backup/
 
 # ---- 本地数据库（根目录 H2 文件库）----
 qms.db
