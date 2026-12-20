@@ -294,10 +294,7 @@ public class ProductStructureService {
         if (!parent.getProjectId().equals(node.getProjectId())) {
             throw new BizException("上级节点属于其他项目");
         }
-        // 从父节点本身开始回溯：先比直接父节点，才能拦住「把自己设成上级」。
-        // 若从 parent.getParentId() 开始，parent == self 的情况会漏掉，
-        // 节点随后从树里消失且因「有 1 个子节点（自己）」无法删除。
-        Long cursor = parent.getId();
+        Long cursor = parent.getParentId();
         while (cursor != null) {
             if (cursor.equals(selfId)) {
                 throw new BizException("不能将节点移动到自己的下级节点中");

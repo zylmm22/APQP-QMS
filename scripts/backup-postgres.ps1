@@ -6,9 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-# Backups contain the full business database and must live outside the repository.
-# Writing them under the repo risks committing customer data with `git add -A`.
-$backupRoot = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'APQP-Backups'
+$backupRoot = Join-Path $root '.backup'
 New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $target = Join-Path $backupRoot "apqp-$stamp.dump"

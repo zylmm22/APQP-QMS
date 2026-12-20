@@ -43,7 +43,6 @@ public class DemoDataService {
     private static final List<Long> FLOOR_MARKER_IDS = List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L);
 
     private final JdbcTemplate jdbc;
-    private final ProjectDataCascade cascade;
 
     public DemoInspect inspect() {
         return inspect(true);
@@ -91,12 +90,51 @@ public class DemoDataService {
             throw new BizException("演示项目已有业务记录，拒绝清理：" + String.join("；", inspect.reasons()));
         }
 
-        // 项目级表统一由 ProjectDataCascade 删除，避免与强删清单分叉。
-        Map<String, Integer> deleted = cascade.deleteAll(projectId);
+        Map<String, Integer> deleted = new LinkedHashMap<>();
         List<String> warnings = new ArrayList<>();
+        deleted.put("平面图图元", delete("DELETE FROM biz_floor_marker WHERE plan_id IN "
+                + "(SELECT id FROM biz_floor_plan WHERE project_id = ?)", projectId));
+        deleted.put("平面图", delete("DELETE FROM biz_floor_plan WHERE project_id = ?", projectId));
+        deleted.put("MSA 计划", delete("DELETE FROM msa_plan WHERE project_id = ? "
+                + "OR origin_deliverable_id IN (SELECT id FROM apqp_deliverable WHERE project_id = ?)",
+                projectId, projectId));
         deleted.put("演示 MSA 计划", delete("DELETE FROM msa_plan WHERE code IN "
                 + "('MP-2026-001','MP-2026-002') AND project_id IS NULL AND study_id IS NULL "
                 + "AND status = '计划'"));
+        deleted.put("SPC 子组", delete("DELETE FROM spc_subgroup WHERE measurement_id IN "
+                + "(SELECT id FROM spc_measurement WHERE project_id = ?)", projectId));
+        deleted.put("SPC 监控项", delete("DELETE FROM spc_measurement WHERE project_id = ?", projectId));
+        deleted.put("MSA 研究", delete("DELETE FROM msa_study WHERE project_id = ?", projectId));
+        deleted.put("PPAP 包", delete("DELETE FROM ppap_package WHERE project_id = ?", projectId));
+        deleted.put("PPAP 要素", delete("DELETE FROM ppap_element WHERE project_id = ?", projectId));
+        deleted.put("PPAP 提交", delete("DELETE FROM ppap_submission WHERE project_id = ?", projectId));
+        deleted.put("控制计划行", delete("DELETE FROM cp_row WHERE cp_id IN "
+                + "(SELECT id FROM control_plan WHERE project_id = ?)", projectId));
+        deleted.put("控制计划", delete("DELETE FROM control_plan WHERE project_id = ?", projectId));
+        deleted.put("FMEA 措施", delete("DELETE FROM fmea_action WHERE row_id IN "
+                + "(SELECT id FROM fmea_row WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?))", projectId));
+        deleted.put("FMEA 行", delete("DELETE FROM fmea_row WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId));
+        deleted.put("FMEA 特性", delete("DELETE FROM fmea_characteristic WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?) OR structure_id IN "
+                + "(SELECT id FROM fmea_structure WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?))", projectId, projectId));
+        deleted.put("FMEA 结构", delete("DELETE FROM fmea_structure WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId));
+        deleted.put("FMEA 头", delete("DELETE FROM fmea_header WHERE project_id = ?", projectId));
+        deleted.put("交付物", delete("DELETE FROM apqp_deliverable WHERE project_id = ?", projectId));
+        deleted.put("阶段", delete("DELETE FROM apqp_stage WHERE project_id = ?", projectId));
+        deleted.put("PFD 连线", delete("DELETE FROM biz_step_link WHERE flow_id IN "
+                + "(SELECT id FROM biz_process_flow WHERE project_id = ?)", projectId));
+        deleted.put("PFD 工序", delete("DELETE FROM biz_process_step WHERE flow_id IN "
+                + "(SELECT id FROM biz_process_flow WHERE project_id = ?)", projectId));
+        deleted.put("PFD 流程", delete("DELETE FROM biz_process_flow WHERE project_id = ?", projectId));
+        deleted.put("产品结构图", delete("DELETE FROM biz_product_structure_image WHERE project_id = ?", projectId));
+        deleted.put("产品结构节点", delete("DELETE FROM biz_product_node WHERE project_id = ?", projectId));
+        deleted.put("项目成员", delete("DELETE FROM apqp_project_member WHERE project_id = ?", projectId));
+        deleted.put("项目可见性", delete("DELETE FROM apqp_project_visibility WHERE project_id = ?", projectId));
+        deleted.put("项目", delete("DELETE FROM apqp_project WHERE id = ?", projectId));
 
         int demos = cleanupDemoGauges(warnings);
         if (demos > 0) {
@@ -127,9 +165,33 @@ public class DemoDataService {
     }
 
     private Map<String, Integer> counts(Long projectId) {
-        Map<String, Integer> counts = new LinkedHashMap<>(cascade.counts(projectId));
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("项目", count("SELECT COUNT(*) FROM apqp_project WHERE id = ?", projectId));
+        counts.put("阶段", count("SELECT COUNT(*) FROM apqp_stage WHERE project_id = ?", projectId));
+        counts.put("交付物", count("SELECT COUNT(*) FROM apqp_deliverable WHERE project_id = ?", projectId));
+        counts.put("PFD 流程", count("SELECT COUNT(*) FROM biz_process_flow WHERE project_id = ?", projectId));
+        counts.put("PFD 工序", count("SELECT COUNT(*) FROM biz_process_step WHERE flow_id IN "
+                + "(SELECT id FROM biz_process_flow WHERE project_id = ?)", projectId));
+        counts.put("产品结构节点", count("SELECT COUNT(*) FROM biz_product_node WHERE project_id = ?", projectId));
+        counts.put("产品结构图", count("SELECT COUNT(*) FROM biz_product_structure_image WHERE project_id = ?", projectId));
+        counts.put("FMEA 头", count("SELECT COUNT(*) FROM fmea_header WHERE project_id = ?", projectId));
+        counts.put("FMEA 行", count("SELECT COUNT(*) FROM fmea_row WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId));
+        counts.put("FMEA 特性", count("SELECT COUNT(*) FROM fmea_characteristic WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?) OR structure_id IN "
+                + "(SELECT id FROM fmea_structure WHERE fmea_id IN "
+                + "(SELECT id FROM fmea_header WHERE project_id = ?))", projectId, projectId));
+        counts.put("控制计划", count("SELECT COUNT(*) FROM control_plan WHERE project_id = ?", projectId));
+        counts.put("控制计划行", count("SELECT COUNT(*) FROM cp_row WHERE cp_id IN "
+                + "(SELECT id FROM control_plan WHERE project_id = ?)", projectId));
+        counts.put("SPC 监控项", count("SELECT COUNT(*) FROM spc_measurement WHERE project_id = ?", projectId));
+        counts.put("MSA 研究", count("SELECT COUNT(*) FROM msa_study WHERE project_id = ?", projectId));
+        counts.put("MSA 计划", count("SELECT COUNT(*) FROM msa_plan WHERE project_id = ?", projectId));
         counts.put("演示 MSA 计划", count("SELECT COUNT(*) FROM msa_plan WHERE code IN "
                 + "('MP-2026-001','MP-2026-002') AND project_id IS NULL"));
+        counts.put("PPAP 提交", count("SELECT COUNT(*) FROM ppap_submission WHERE project_id = ?", projectId));
+        counts.put("平面图", count("SELECT COUNT(*) FROM biz_floor_plan WHERE project_id = ?", projectId));
+        counts.put("项目可见性", count("SELECT COUNT(*) FROM apqp_project_visibility WHERE project_id = ?", projectId));
         return counts;
     }
 
@@ -184,11 +246,6 @@ public class DemoDataService {
         addIf(reasons, "存在用户新增的 FMEA 特性", count(
                 "SELECT COUNT(*) FROM fmea_characteristic WHERE fmea_id IN "
                         + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId) > 0);
-        addIf(reasons, "存在 FMEA 失效引用或关系关联", count(
-                "SELECT COUNT(*) FROM fmea_row_link WHERE fmea_id IN "
-                        + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId)
-                + count("SELECT COUNT(*) FROM fmea_relation_link WHERE fmea_id IN "
-                + "(SELECT id FROM fmea_header WHERE project_id = ?)", projectId) > 0);
         addIf(reasons, "存在 SPC 监控项或子组", count(
                 "SELECT COUNT(*) FROM spc_measurement WHERE project_id = ?", projectId) > 0);
         // 开发 profile 的 MSA 演示研究（MSA-0001/MSA-0002）属于种子，不算“已使用”。
