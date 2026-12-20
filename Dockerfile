@@ -27,6 +27,4 @@ COPY --from=backend-build /workspace/backend/boot/target/apqp-qms.jar ./apqp-qms
 EXPOSE 8080
 HEALTHCHECK --start-period=90s --interval=10s --timeout=5s --retries=6 \
   CMD curl -fsS http://127.0.0.1:8080/actuator/health || exit 1
-# 固定 JVM 时区：容器基础镜像默认 UTC，LocalDateTime.now() 会记录 UTC 时间，
-# 导致审批/提交时间比北京时间慢 8 小时（spring.jackson.time-zone 管不到 LocalDateTime）。
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Duser.timezone=Asia/Shanghai", "-jar", "/app/apqp-qms.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/apqp-qms.jar"]

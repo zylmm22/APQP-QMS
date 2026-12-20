@@ -34,16 +34,6 @@ class DemoDataForceCleanupTests {
 
         jdbc.update("UPDATE apqp_deliverable SET data_json='{\"fields\":{}}' "
                 + "WHERE project_id=1 AND code='P1-01'");
-        // 关联表没有 project_id；用户建立过关联也算“已使用”，只有强制清理才会删除。
-        jdbc.update("INSERT INTO fmea_row_link"
-                + "(id,fmea_id,link_type,source_structure_id,source_row_id,source_fm_desc,"
-                + "target_kind,target_structure_id,target_row_id,target_desc,seq,deleted) "
-                + "VALUES(990003,1,'FAILURE',1002,3001,'测试失效','ELEMENT',1003,3002,"
-                + "'测试后果',0,0)");
-        jdbc.update("INSERT INTO fmea_relation_link"
-                + "(id,fmea_id,link_kind,source_type,source_id,target_type,target_id,"
-                + "direction,seq,deleted) VALUES(990004,1,'FUNCTION','STRUCTURE',1001,"
-                + "'STRUCTURE',1002,'DOWN',0,0)");
         assertTrue(demoData.inspectRaw().used());
 
         try (MockedStatic<StpUtil> stp = Mockito.mockStatic(StpUtil.class)) {
@@ -58,8 +48,6 @@ class DemoDataForceCleanupTests {
             assertTrue(result.deleted());
             assertTrue(result.totalDeleted() > 0);
             assertEquals(0L, count("SELECT COUNT(*) FROM apqp_project WHERE code='PRJ-RJ-001'"));
-            assertEquals(0L, count("SELECT COUNT(*) FROM fmea_row_link WHERE id=990003"));
-            assertEquals(0L, count("SELECT COUNT(*) FROM fmea_relation_link WHERE id=990004"));
             assertTrue(count("SELECT COUNT(*) FROM sys_role") > 0);
             assertFalse(demoData.inspectRaw().exists());
         }

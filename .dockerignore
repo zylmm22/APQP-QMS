@@ -12,7 +12,6 @@ backend/boot/ai-local.properties
 legacy-export/
 docs/
 release/
-.backup/
 .migration/
 .planning/
 .git/
