@@ -32,6 +32,7 @@ import com.apqp.tools.apqp.mapper.ApqpDeliverableMapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -77,6 +78,7 @@ public class PpapService {
     private final com.apqp.tools.fmea.export.FmeaExportService fmeaExportService;
     private final ProjectLifecycleService projectLifecycleService;
     private final ProjectAccessService projectAccessService;
+    private final ObjectMapper objectMapper;
 
     public PpapView view(Long projectId) {
         projectAccessService.requireMember(projectId);
@@ -229,27 +231,27 @@ public class PpapService {
         files.put("02_PFMEA.xlsx", fmeaExcel(projectId, "PFMEA"));
         files.put("03_PPAP要素清单.xlsx", ppapExcel(projectId));
 
-        Map<String, String> hashes = new LinkedHashMap<>();
-        files.forEach((name, content) -> hashes.put(name, sha256(content)));
-
-        StringBuilder manifest = new StringBuilder();
-        manifest.append("{\n");
-        manifest.append("  \"project\": \"").append(projectCode).append("\",\n");
-        manifest.append("  \"level\": ").append(current.submission().getLevel()).append(",\n");
-        manifest.append("  \"generatedAt\": \"").append(LocalDateTime.now()).append("\",\n");
-        manifest.append("  \"files\": [\n");
-        int index = 0;
-        for (Map.Entry<String, String> entry : hashes.entrySet()) {
-            manifest.append("    {\"name\": \"").append(entry.getKey())
-                    .append("\", \"sha256\": \"").append(entry.getValue())
-                    .append("\", \"bytes\": ").append(files.get(entry.getKey()).length).append("}");
-            if (++index < hashes.size()) {
-                manifest.append(',');
-            }
-            manifest.append('\n');
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("project", projectCode);
+        manifest.put("level", current.submission().getLevel());
+        manifest.put("generatedAt", LocalDateTime.now().toString());
+        List<Map<String, Object>> manifestFiles = new ArrayList<>();
+        files.forEach((name, content) -> {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("name", name);
+            entry.put("sha256", sha256(content));
+            entry.put("bytes", content.length);
+            manifestFiles.add(entry);
+        });
+        manifest.put("files", manifestFiles);
+        // 用 ObjectMapper 序列化：项目编号等文本可能含引号/反斜杠，手拼会生成非法 JSON。
+        String manifestJson;
+        try {
+            manifestJson = objectMapper.writeValueAsString(manifest);
+        } catch (Exception exception) {
+            throw new BizException("manifest 序列化失败：" + exception.getMessage());
         }
-        manifest.append("  ]\n}\n");
-        byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] manifestBytes = manifestJson.getBytes(StandardCharsets.UTF_8);
         files.put("manifest.json", manifestBytes);
         files.put("README.txt", ("PPAP 提交包\n项目：" + projectCode
                 + "\n提交等级：" + current.submission().getLevel()
@@ -267,7 +269,7 @@ public class PpapService {
         record.setProjectId(projectId);
         record.setLevel(current.submission().getLevel());
         record.setFileCount(files.size());
-        record.setManifest(manifest.toString());
+        record.setManifest(manifestJson);
         record.setPkgHash(pkgHash);
         record.setZipName(zipName);
         record.setCreatedBy(operator);

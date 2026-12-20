@@ -103,6 +103,9 @@ public class SpcAnalyzeExportService {
         if (request == null || request.rows() == null || request.rows().size() < 2) {
             throw new BizException("没有可导出的分析数据（至少需要 2 组）");
         }
+        if (request.rows().size() > 10_000) {
+            throw new BizException("数据行过多（上限 10000 行），请拆分后再导出");
+        }
         String type = normalizeType(request.chartType());
         boolean attribute = ATTRIBUTE_TYPES.contains(type);
         ParsedData data = parseRows(request.rows());

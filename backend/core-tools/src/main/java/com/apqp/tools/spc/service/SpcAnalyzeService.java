@@ -38,6 +38,8 @@ public class SpcAnalyzeService {
     private static final Set<String> VARIABLE_TYPES = Set.of("XBAR-R", "XBAR-S", "X-MR");
     private static final Set<String> ATTRIBUTE_TYPES = Set.of("P", "NP", "C", "U");
     private static final int PREVIEW_ROWS = 8;
+    /** 临时分析只用于看过程稳定与否；上万行已足够，再多会把整本 Excel 和响应同时放大到内存里。 */
+    private static final int MAX_ROWS = 10_000;
 
     private final SpcCalculator calculator;
     private final AttributeCalculator attributeCalculator;
@@ -109,6 +111,9 @@ public class SpcAnalyzeService {
         }
 
         ParsedSheet sheet = parse(file, hasHeader);
+        if (sheet.rows.size() > MAX_ROWS) {
+            throw new BizException("数据行过多（上限 " + MAX_ROWS + " 行），请拆分后再分析");
+        }
         if (sheet.rows.size() < 2) {
             throw new BizException("有效数据不足 2 行（当前 " + sheet.rows.size() + " 行）");
         }

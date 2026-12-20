@@ -11,16 +11,11 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
-import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.VerticalAlignment;
-import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -29,10 +24,6 @@ import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
-import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBody;
-import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageMar;
-import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageSz;
-import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -431,9 +422,11 @@ public class MsaExportService {
         charts.add(new Chart(MsaChartRenderer.renderBars("变差分量占比", components, bars),
                 "图 3  变差分量（%EV / %AV / %GRR / %PV）"));
 
+        List<String> operatorLabels = java.util.stream.IntStream.range(0, operators)
+                .mapToObj(index -> "评价人 " + (index + 1))
+                .toList();
         charts.add(new Chart(MsaChartRenderer.renderLines("交互作用图", "评价人",
-                        List.of("评价人 1", "评价人 2", "评价人 3").subList(0, Math.min(3, operators)),
-                        interactionSeries(means, parts), null, null, null),
+                        operatorLabels, interactionSeries(means, parts), null, null, null),
                 "图 4  交互作用图（各零件在不同评价人下的均值走向）"));
         return charts;
     }
@@ -479,19 +472,6 @@ public class MsaExportService {
 
     private String methodName(String method) {
         return "ANOVA".equalsIgnoreCase(method) ? "ANOVA 方差分析法" : "均值-极差法";
-    }
-
-    private void a4Portrait(XWPFDocument doc) {
-        CTBody body = doc.getDocument().getBody();
-        CTSectPr sectPr = body.isSetSectPr() ? body.getSectPr() : body.addNewSectPr();
-        CTPageSz pageSz = sectPr.isSetPgSz() ? sectPr.getPgSz() : sectPr.addNewPgSz();
-        pageSz.setW(java.math.BigInteger.valueOf(11906));
-        pageSz.setH(java.math.BigInteger.valueOf(16838));
-        CTPageMar margin = sectPr.isSetPgMar() ? sectPr.getPgMar() : sectPr.addNewPgMar();
-        margin.setTop(java.math.BigInteger.valueOf(1134));
-        margin.setBottom(java.math.BigInteger.valueOf(1134));
-        margin.setLeft(java.math.BigInteger.valueOf(1134));
-        margin.setRight(java.math.BigInteger.valueOf(1134));
     }
 
     private void embed(XWPFDocument doc, byte[] png, int widthPt) {
@@ -556,29 +536,6 @@ public class MsaExportService {
         valueCell.setCellValue(value == null ? "—" : value);
         valueCell.setCellStyle(valueStyle);
         return rowIndex + 1;
-    }
-
-    private CellStyle headStyle(XSSFWorkbook workbook) {
-        CellStyle style = workbook.createCellStyle();
-        style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
-        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        style.setAlignment(HorizontalAlignment.CENTER);
-        style.setVerticalAlignment(VerticalAlignment.CENTER);
-        style.setBorderTop(BorderStyle.THIN);
-        style.setBorderBottom(BorderStyle.THIN);
-        style.setBorderLeft(BorderStyle.THIN);
-        style.setBorderRight(BorderStyle.THIN);
-        return style;
-    }
-
-    private CellStyle plainStyle(XSSFWorkbook workbook) {
-        CellStyle style = workbook.createCellStyle();
-        style.setVerticalAlignment(VerticalAlignment.CENTER);
-        style.setBorderTop(BorderStyle.THIN);
-        style.setBorderBottom(BorderStyle.THIN);
-        style.setBorderLeft(BorderStyle.THIN);
-        style.setBorderRight(BorderStyle.THIN);
-        return style;
     }
 
     private String col(int index) {
